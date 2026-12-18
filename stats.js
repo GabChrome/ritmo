@@ -64,7 +64,7 @@ export function totals(sessions, from = 0, to = Infinity, bodyKg = 75, isTimed =
 
 // Recovery time constant in hours: big muscles recover slower than small ones.
 // shortcut: typical population averages, not personal data; tune here if they feel off.
-export const TAU = { petto: 30, schiena: 34, spalle: 24, bicipiti: 20, tricipiti: 20, quadricipiti: 36, femorali: 36, glutei: 34, polpacci: 18, addome: 18 };
+export const TAU = { petto: 30, schiena: 34, spalle: 24, bicipiti: 20, tricipiti: 20, quadricipiti: 36, femorali: 36, glutei: 34, polpacci: 18, addome: 18, avambracci: 16 };
 const FATIGUE_PER_PCT = 13; // one unit of fatigue costs this many % of recovery
 const READY = 90;           // a muscle counts as ready at this %
 
@@ -107,7 +107,7 @@ export function recoveryInfo(sessions, exById, muscles, now = Date.now()) {
   return Object.fromEntries(muscles.map(m => [m, { last: last[m] || null, readyH: fat[m] > limit ? (TAU[m] || 24) * Math.log(fat[m] / limit) : 0 }]));
 }
 
-export const GROUPS = [['Petto', ['petto']], ['Schiena', ['schiena']], ['Spalle', ['spalle']], ['Braccia', ['bicipiti', 'tricipiti']], ['Gambe', ['quadricipiti', 'femorali', 'polpacci']], ['Core e glutei', ['addome', 'glutei']]];
+export const GROUPS = [['Petto', ['petto']], ['Schiena', ['schiena']], ['Spalle', ['spalle']], ['Braccia', ['bicipiti', 'tricipiti', 'avambracci']], ['Gambe', ['quadricipiti', 'femorali', 'polpacci']], ['Core e glutei', ['addome', 'glutei']]];
 
 // Work sets per muscle group for sessions ending in [from, to): primary muscle 1, secondary 0.5.
 export function groupLoad(sessions, exById, from = 0, to = Infinity) {

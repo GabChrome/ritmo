@@ -1,4 +1,4 @@
-export const MUSCLES = ['petto', 'schiena', 'spalle', 'bicipiti', 'tricipiti', 'quadricipiti', 'femorali', 'glutei', 'polpacci', 'addome'];
+export const MUSCLES = ['petto', 'schiena', 'spalle', 'bicipiti', 'tricipiti', 'quadricipiti', 'femorali', 'glutei', 'polpacci', 'addome', 'avambracci'];
 export const EQUIPMENT = ['bilanciere', 'manubri', 'kettlebell', 'cavi', 'macchine', 'corpo libero'];
 
 // [id, name, equipment, primary muscle, ...secondary muscles]
@@ -26,7 +26,7 @@ const RAW = [
   ['pike-pushup', 'Piegamenti pike', 'corpo libero', 'spalle', 'tricipiti'],
   ['curl-bil', 'Curl con bilanciere', 'bilanciere', 'bicipiti'],
   ['curl-man', 'Curl con manubri', 'manubri', 'bicipiti'],
-  ['curl-martello', 'Curl a martello', 'manubri', 'bicipiti'],
+  ['curl-martello', 'Curl a martello', 'manubri', 'bicipiti', 'avambracci'],
   ['curl-cavi', 'Curl ai cavi', 'cavi', 'bicipiti'],
   ['french-press', 'French press', 'bilanciere', 'tricipiti'],
   ['pushdown', 'Pushdown ai cavi', 'cavi', 'tricipiti'],
@@ -60,7 +60,10 @@ const RAW = [
   ['plank-laterale', 'Plank laterale', 'corpo libero', 'addome'],
   ['hollow', 'Hollow hold', 'corpo libero', 'addome'],
   ['wall-sit', 'Wall sit', 'corpo libero', 'quadricipiti', 'glutei'],
-  ['dead-hang', 'Dead hang', 'corpo libero', 'schiena', 'bicipiti'],
+  ['dead-hang', 'Dead hang', 'corpo libero', 'schiena', 'bicipiti', 'avambracci'],
+  ['curl-polsi', 'Curl polsi', 'manubri', 'avambracci'],
+  ['curl-inverso', 'Curl inverso', 'bilanciere', 'avambracci', 'bicipiti'],
+  ['farmer', 'Farmer walk', 'manubri', 'avambracci', 'spalle', 'addome'],
   // calisthenics: tirate
   ['trazioni-chin', 'Trazioni presa supina', 'corpo libero', 'schiena', 'bicipiti'],
   ['trazioni-larghe', 'Trazioni larghe', 'corpo libero', 'schiena', 'bicipiti'],
@@ -120,7 +123,7 @@ const RAW = [
 
 
 // Exercises measured in seconds instead of reps.
-const TIMED = new Set(['plank', 'plank-laterale', 'hollow', 'wall-sit', 'dead-hang', 'planche-lean', 'tuck-planche', 'adv-tuck-planche', 'straddle-planche', 'full-planche',
+const TIMED = new Set(['farmer', 'plank', 'plank-laterale', 'hollow', 'wall-sit', 'dead-hang', 'planche-lean', 'tuck-planche', 'adv-tuck-planche', 'straddle-planche', 'full-planche',
   'tuck-fl', 'adv-tuck-fl', 'straddle-fl', 'full-fl', 'tuck-bl', 'adv-tuck-bl', 'straddle-bl', 'full-bl', 'flag-tuck', 'flag-straddle', 'human-flag',
   'l-sit-raccolto', 'l-sit', 'v-sit', 'frog-stand', 'handstand-muro', 'handstand']);
 // Hard static skills: left out of the automatic generator unless the level is advanced.

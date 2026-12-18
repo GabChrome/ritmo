@@ -19,6 +19,7 @@ const SET_TYPES = ['normale', 'riscaldamento', 'drop'];
 const RPE = ['', 6, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+const APP_VERSION = '2026-12-18 · avambracci';
 let db = load();
 const applyTheme = () => { const t = db.settings.theme; if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.dataset.theme = t; };
 applyTheme();
@@ -732,6 +733,9 @@ function viewAltro() {
   <section class="card" style="--i:2"><h2>Backup</h2>
     <p class="muted">${auth ? 'Allenamenti, schede e peso sono copiati nel cloud a ogni sincronizzazione. ' : 'Accedi per avere anche una copia nel cloud. '}Su questo dispositivo tengo in automatico una copia al giorno, per gli ultimi giorni.</p>
     ${backups().length ? `<ul class="plain">${backups().map((b, i) => `<li class="lib"><span><b>${new Date(b.at).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</b><span class="muted"> · ${b.n} allenamenti</span></span><button class="btn sm" data-act="restore" data-i="${i}">Ripristina</button></li>`).join('')}</ul>` : '<p class="muted">Nessuna copia ancora: la prima arriva al prossimo avvio.</p>'}</section>
+  <section class="card" style="--i:2"><h2>App</h2>
+    <p class="muted">Versione <b>${APP_VERSION}</b>. Se non vedi le ultime novità, forza l'aggiornamento: ricarico l'app dal sito senza toccare i tuoi dati.</p>
+    <button class="btn" data-act="force-update">${ic('flip')} Aggiorna l'app</button></section>
   <section class="card" style="--i:2"><h2>Dati</h2>
     <p class="muted">Esporta e importa il file per spostare i dati a mano tra dispositivi.</p>
     <div class="row"><button class="btn" data-act="export">Esporta backup</button><button class="btn" data-act="export-csv">Esporta CSV</button>
@@ -1112,6 +1116,10 @@ const ACTIONS = {
     startFrom({ name: sk.name, items: [{ ex: l.ex, sets: timed ? 5 : 4, reps: Math.max(1, Math.round(l.n * 0.7)) }] });
   },
   'cali-add': b => { const p = CALI_PLANS[+b.dataset.i]; db.templates.push({ id: uid(), name: p.name, items: p.items.map(([ex, sets, reps]) => ({ ex, sets, reps, ss: false })) }); save(); toast('Scheda aggiunta alle tue schede'); },
+  'force-update': async () => {
+    try { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); for (const k of await caches.keys()) await caches.delete(k); } catch { /* no service worker */ }
+    location.reload();
+  },
   'log-weight': () => {
     const v = +$('#w-in').value;
     if (!(v >= 30 && v <= 250)) return toast('Inserisci un peso tra 30 e 250 kg');
@@ -1241,4 +1249,4 @@ if (auth) sync();
 addEventListener('online', sync);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
 
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
