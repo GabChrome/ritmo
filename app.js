@@ -253,7 +253,7 @@ function accountCard() {
         <label>Nome dell'invitato (facoltativo)<input id="inv-label" maxlength="40" placeholder="Es. Marco"></label>
         <button class="btn primary" data-act="invite-new">Crea link di invito</button>
         ${newInvite ? `<div class="invite-box"><p class="muted">Mandalo alla persona: vale 7 giorni e una sola registrazione.</p><input readonly value="${esc(newInvite)}" aria-label="Link di invito"><button class="btn sm" data-act="invite-copy">Copia link</button></div>` : ''}
-        ${a ? `${a.invites.length ? `<ul class="plain">${a.invites.map(i => `<li class="lib"><span><b>${esc(i.label || 'Invito')}</b><span class="muted"> · ${i.used ? 'usato' : new Date(i.expires) < Date.now() ? 'scaduto' : 'in attesa'}</span></span>${i.used ? '' : `<button class="icon" data-act="invite-rm" data-id="${esc(i.id)}" aria-label="Annulla invito">✕</button>`}</li>`).join('')}</ul>` : ''}
+        ${a ? `${a.invites.length ? `<ul class="plain">${a.invites.map(i => `<li class="lib"><span><b>${esc(i.label || 'Invito')}</b><span class="muted"> · ${i.used ? 'usato' : new Date(i.expires) < Date.now() ? 'scaduto' : 'in attesa'}</span></span>${i.used ? '' : `<button class="icon" data-act="invite-rm" data-id="${esc(i.id)}" aria-label="Annulla invito">${ic('x')}</button>`}</li>`).join('')}</ul>` : ''}
         <h3>Utenti</h3><ul class="plain">${a.users.map(u => `<li class="lib"><span><b>${esc(u.name)}</b><span class="muted"> · ${esc(u.email)}</span></span><button class="btn sm" data-act="user-reset" data-email="${esc(u.email)}">Nuova password</button></li>`).join('')}</ul>` : '<p class="muted">Carico…</p>'}` : ''}
     </section>`;
   }
@@ -268,6 +268,16 @@ function accountCard() {
   </section>`;
 }
 
+const ICONS = {
+  x: '<path d="M6 6l12 12M18 6L6 18"/>', plus: '<path d="M12 5v14M5 12h14"/>', flip: '<path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5"/>',
+  up: '<path d="M12 19V5M6 11l6-6 6 6"/>', down: '<path d="M12 5v14M6 13l6 6 6-6"/>', link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/>', copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
+  spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>',
+  trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H4a3 3 0 0 0 4 4M16 6h4a3 3 0 0 1-4 4M12 13v4M8 20h8M10 17h4"/>',
+  star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
+  left: '<path d="M15 5l-7 7 7 7"/>', right: '<path d="M9 5l7 7-7 7"/>',
+};
+const ic = (n, fill) => `<svg class="ic${fill ? ' fill' : ''}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
 const dayKey = t => new Date(t).setHours(0, 0, 0, 0);
 const toLocalInput = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 const ago = t => { const h = (Date.now() - t) / 36e5; return h < 1 ? 'meno di un\'ora fa' : h < 24 ? `${Math.round(h)} ore fa` : `${Math.round(h / 24)} giorni fa`; };
@@ -286,9 +296,9 @@ function periodFrom(key, now = new Date()) {
 
 function sessionCard(s) {
   return `<section class="card">
-    <div class="ex-head"><h3>${esc(s.name)}</h3><button class="icon" data-act="rm-session" data-id="${s.id}" aria-label="Elimina allenamento">✕</button></div>
+    <div class="ex-head"><h3>${esc(s.name)}</h3><button class="icon" data-act="rm-session" data-id="${s.id}" aria-label="Elimina allenamento">${ic('x')}</button></div>
     <p class="muted">${fmtDate(s.end)} · ${new Date(s.start).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })} · ${fmtDur((s.end - s.start) / 6e4)} · ${fmtNum(volume(s))} kg</p>
-    ${s.prs?.length ? `<div class="chips">${s.prs.map(p => `<span class="chip pr-chip">🏆 ${esc(exById(p.ex).name)} · ${esc(p.kind)} ${esc(p.value)}</span>`).join('')}</div>` : ''}
+    ${s.prs?.length ? `<div class="chips">${s.prs.map(p => `<span class="chip pr-chip">${ic('trophy')} ${esc(exById(p.ex).name)} · ${esc(p.kind)} ${esc(p.value)}</span>`).join('')}</div>` : ''}
     ${s.items.map(it => { const timed = isTimed(it.ex); return `<div class="log-ex"><b>${esc(exById(it.ex).name)}</b>
       <table class="log"><tbody>${it.sets.map((x, j) => `<tr class="${isWork(x) ? '' : 'muted'}"><td>${x.type === 'riscaldamento' ? 'R' : x.type === 'drop' ? 'D' : j + 1}</td>
         <td>${esc(x.kg || 0)} kg</td><td>${esc(x.reps)} ${timed ? 's' : 'rip.'}</td><td>${x.rpe ? 'RPE ' + esc(x.rpe) : ''}${x.auto ? ' <span class="tag">sensore</span>' : ''}</td></tr>`).join('')}</tbody></table></div>`; }).join('')}
@@ -307,9 +317,9 @@ function calendar() {
     return `<button class="day${v ? ' trained' : ''}${k === today ? ' today' : ''}${k === calSel ? ' sel' : ''}" style="--v:${v ? 0.35 + 0.65 * (v / max) : 0}"
       data-act="cal-day" data-k="${k}" aria-label="${new Date(k).toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })}${v ? ', allenamento registrato' : ''}" aria-pressed="${k === calSel}">${i + 1}</button>`;
   }));
-  return `<div class="cal-head"><button class="icon" data-act="cal-prev" aria-label="Mese precedente">‹</button>
+  return `<div class="cal-head"><button class="icon" data-act="cal-prev" aria-label="Mese precedente">${ic('left')}</button>
     <div><b>${m.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' })}</b><span class="muted">${inMonth} allenamenti</span></div>
-    <button class="icon" data-act="cal-next" aria-label="Mese successivo">›</button></div>
+    <button class="icon" data-act="cal-next" aria-label="Mese successivo">${ic('right')}</button></div>
     <div class="cal">${['L', 'M', 'M', 'G', 'V', 'S', 'D'].map(d => `<span class="wd">${d}</span>`).join('')}${cells.join('')}</div>`;
 }
 
@@ -320,7 +330,7 @@ function viewDiario() {
   <section class="card" style="--i:0">${calendar()}
     ${calSel !== null ? `<div class="day-detail"><h3>${new Date(calSel).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })}</h3>
       ${sel.length ? '' : '<p class="muted">Nessun allenamento in questo giorno.</p>'}</div>` : '<p class="muted">Tocca un giorno per vedere l\'allenamento.</p>'}
-    <button class="btn" data-act="log-past">＋ Registra allenamento passato${calSel !== null ? ' in questo giorno' : ''}</button>
+    <button class="btn" data-act="log-past">${ic('plus')} Registra allenamento passato${calSel !== null ? ' in questo giorno' : ''}</button>
   </section>
   ${sel.map(sessionCard).join('')}
   <section class="card" style="--i:1"><h2>Totali</h2>
@@ -352,13 +362,13 @@ function planPreview() {
 
 function viewSchede() {
   const rec = recovery(), hasKey = !!db.settings.apiKey;
-  return `<section class="card" style="--i:0"><div class="ex-head"><h2>Le mie schede</h2><button class="btn primary sm" data-act="new-tpl">＋ Nuova</button></div>
-    ${db.templates.length ? db.templates.map(t => `${tplRow(t, tplRecovery(t, rec))}<div class="mini"><button data-act="edit-tpl" data-id="${t.id}">✎ Modifica</button><button data-act="dup-tpl" data-id="${t.id}">⧉ Duplica</button><button data-act="rm-tpl" data-id="${t.id}">Elimina</button></div>`).join('')
+  return `<section class="card" style="--i:0"><div class="ex-head"><h2>Le mie schede</h2><button class="btn primary sm" data-act="new-tpl">${ic('plus')} Nuova</button></div>
+    ${db.templates.length ? db.templates.map(t => `${tplRow(t, tplRecovery(t, rec))}<div class="mini"><button data-act="edit-tpl" data-id="${t.id}">${ic('edit')} Modifica</button><button data-act="dup-tpl" data-id="${t.id}">${ic('copy')} Duplica</button><button data-act="rm-tpl" data-id="${t.id}">Elimina</button></div>`).join('')
       : '<p class="muted">Crea la tua prima scheda, generala con l\'AI o importala da un PDF.</p>'}</section>
-  <section class="card ai-card" style="--i:1"><h2>✦ Crea con l'AI</h2>
+  <section class="card ai-card" style="--i:1"><h2>${ic('spark')} Crea con l'AI</h2>
     <label for="ai-prompt">Descrivi obiettivo, giorni, attrezzatura e preferenze</label>
     <textarea id="ai-prompt" rows="4" placeholder="Es. Voglio aumentare la massa muscolare, 4 giorni a settimana da 60 minuti, ho bilanciere, manubri e cavi. Niente squat per un problema al ginocchio."></textarea>
-    <button class="btn primary glow" data-act="ai-generate" ${busy ? 'disabled' : ''}>✦ Crea la scheda</button>
+    <button class="btn primary glow" data-act="ai-generate" ${busy ? 'disabled' : ''}>${ic('spark')} Crea la scheda</button>
     ${hasKey ? '' : '<p class="muted">Serve la tua chiave API di Claude: inseriscila in <a class="link inline" href="#altro">Impostazioni</a>.</p>'}
   </section>
   <section class="card" style="--i:2"><h2>Importa una scheda</h2>
@@ -375,17 +385,17 @@ function viewSchede() {
 function viewScheda() {
   if (!tplEdit) return '<section class="card empty"><p>Nessuna scheda in modifica.</p><a class="btn" href="#schede">Torna alle schede</a></section>';
   const t = tplEdit;
-  return `<section class="card" style="--i:0"><p class="eyebrow">${db.templates.some(x => x.id === t.id) ? 'Modifica scheda' : 'Nuova scheda'}</p>
+  return `<section class="card" style="--i:0"><h2>${db.templates.some(x => x.id === t.id) ? 'Modifica scheda' : 'Nuova scheda'}</h2>
     <label>Nome<input data-tpl="name" value="${esc(t.name)}" placeholder="Es. Push A" required></label>
     ${t.items.map((x, i) => { const e = exById(x.ex); return `<div class="tpl-item${x.ss ? ' linked' : ''}">
       <div class="ex-head"><button class="ex-name" data-act="info" data-id="${esc(e.id)}">${esc(e.name)}<span class="muted">${esc(e.eq)} · ${e.muscles.map(esc).join(', ') || 'muscolo non indicato'}</span></button>
-        <button class="icon" data-act="tpl-rm" data-i="${i}" aria-label="Rimuovi ${esc(e.name)}">✕</button></div>
+        <button class="icon" data-act="tpl-rm" data-i="${i}" aria-label="Rimuovi ${esc(e.name)}">${ic('x')}</button></div>
       <div class="grid2"><label>Serie<input type="number" min="1" max="20" data-tpl="sets" data-i="${i}" value="${x.sets}"></label>
         <label>${e.mode === 'time' ? 'Secondi' : 'Ripetizioni'}<input type="number" min="1" max="600" data-tpl="reps" data-i="${i}" value="${x.reps}"></label></div>
-      <div class="mini"><button data-act="tpl-up" data-i="${i}" ${i ? '' : 'disabled'}>↑ Su</button><button data-act="tpl-down" data-i="${i}" ${i < t.items.length - 1 ? '' : 'disabled'}>↓ Giù</button>
-        ${i < t.items.length - 1 ? `<button data-act="tpl-ss" data-i="${i}" aria-pressed="${!!x.ss}">${x.ss ? '⛓ Scollega' : '⛓ Superserie col successivo'}</button>` : ''}</div>
+      <div class="mini"><button data-act="tpl-up" data-i="${i}" ${i ? '' : 'disabled'}>${ic('up')} Su</button><button data-act="tpl-down" data-i="${i}" ${i < t.items.length - 1 ? '' : 'disabled'}>${ic('down')} Giù</button>
+        ${i < t.items.length - 1 ? `<button data-act="tpl-ss" data-i="${i}" aria-pressed="${!!x.ss}">${x.ss ? `${ic('link')} Scollega` : `${ic('link')} Superserie col successivo`}</button>` : ''}</div>
     </div>`; }).join('') || '<p class="muted">Aggiungi gli esercizi della scheda.</p>'}
-    <button class="btn" data-act="pick">＋ Aggiungi esercizio</button>
+    <button class="btn" data-act="pick">${ic('plus')} Aggiungi esercizio</button>
     <div class="row"><button class="btn primary" data-act="tpl-save">Salva scheda</button><button class="btn" data-act="tpl-cancel">Annulla</button></div>
   </section>`;
 }
@@ -437,14 +447,14 @@ function viewOggi() {
   return `
   <section class="card hero" style="--i:0">
     <div class="hero-top">
-      <div><p class="eyebrow">Recupero complessivo</p>${ring(avg, 92, `Recupero complessivo ${avg}%`)}</div>
+      <div><p class="muted cap">Recupero complessivo</p>${ring(avg, 92, `Recupero complessivo ${avg}%`)}</div>
       <div class="hero-stats">
         <div class="stat"><b data-count="${stk}">${stk}</b><span>settimane di fila</span></div>
         <div class="stat"><b>${wk}/${st.weeklyGoal}</b><span>questa settimana</span></div>
       </div>
     </div>
     ${body3d(m => tint(rec[m]))}
-    <div class="body-ctrl"><button class="btn ghost sm" data-act="flip" aria-label="Ruota il corpo">↻ ${side === 'front' ? 'Retro' : 'Fronte'}</button>
+    <div class="body-ctrl"><button class="btn ghost sm" data-act="flip" aria-label="Ruota il corpo">${ic('flip')} ${side === 'front' ? 'Retro' : 'Fronte'}</button>
       <p id="muscle-info" class="muted" aria-live="polite">Tocca un muscolo o trascina per ruotare</p></div>
     <div class="legend"><span><i style="background:var(--ok)"></i>Recuperato</span><span><i style="background:var(--warn)"></i>Moderato</span><span><i style="background:var(--bad)"></i>Affaticato</span></div>
   </section>
@@ -456,7 +466,7 @@ function viewOggi() {
     <label>Durata: <output id="min-out">${st.minutes}</output> min<input type="range" min="15" max="120" step="5" data-setting="minutes" value="${st.minutes}"></label>
     <p class="label">Attrezzatura disponibile</p>
     <div class="chips">${EQUIPMENT.map(e => `<button class="chip ${st.equipment.includes(e) ? 'on' : ''}" data-act="eq" data-v="${e}" aria-pressed="${st.equipment.includes(e)}">${e}</button>`).join('')}</div>
-    <button class="btn primary glow" data-act="generate">✦ ${draft ? 'Rigenera' : 'Genera allenamento'}</button>
+    <button class="btn primary glow" data-act="generate">${ic('spark')} ${draft ? 'Rigenera' : 'Genera allenamento'}</button>
     ${draft ? viewDraft() : ''}
   </section>
   ${auth ? '' : '<a class="card nudge" href="#altro"><b>Accedi per sincronizzare</b><span class="muted">Salva i dati nel cloud e usali su ogni dispositivo. Se usi l\'app dalla Home dell\'iPhone, accedi anche lì: è separata da Safari.</span></a>'}
@@ -484,7 +494,7 @@ function exCard(it, i) {
   const e = exById(it.ex), timed = e.mode === 'time', last = db.active.items[i + 1];
   return `<section class="card ex-card">
     <div class="ex-head"><button class="ex-name" data-act="info" data-id="${esc(e.id)}">${esc(e.name)}<span class="muted">${esc(e.eq)} · ${e.muscles.map(esc).join(', ')}</span></button>
-      <button class="icon" data-act="rm-ex" data-i="${i}" aria-label="Rimuovi ${esc(e.name)}">✕</button></div>
+      <button class="icon" data-act="rm-ex" data-i="${i}" aria-label="Rimuovi ${esc(e.name)}">${ic('x')}</button></div>
     <p class="target">Obiettivo <b>${it.target.sets}×${it.target.reps}${timed ? ' s' : ''}</b>${it.target.kg ? ` · <b>${it.target.kg} kg</b> <span class="tag">progressione</span>` : ''}</p>
     ${it.sets.length ? `<table><thead><tr><th>Serie</th><th>Kg</th><th>${timed ? 'Sec' : 'Rip.'}</th><th>RPE</th><th></th></tr></thead><tbody>
     ${it.sets.map((s, j) => `<tr class="set-row ${s.type || 'normale'}">
@@ -492,12 +502,12 @@ function exCard(it, i) {
       <td><input type="number" inputmode="decimal" step="0.5" aria-label="Kg serie ${j + 1}" data-field="kg" data-i="${i}" data-j="${j}" value="${esc(s.kg)}"></td>
       <td><input type="number" inputmode="numeric" min="0" aria-label="${timed ? 'Secondi' : 'Ripetizioni'} serie ${j + 1}" data-field="reps" data-i="${i}" data-j="${j}" value="${esc(s.reps)}"></td>
       <td><select aria-label="RPE serie ${j + 1}" data-field="rpe" data-i="${i}" data-j="${j}">${RPE.map(r => `<option ${String(r) === String(s.rpe ?? '') ? 'selected' : ''} value="${r}">${r || '–'}</option>`).join('')}</select></td>
-      <td><button class="icon" data-act="rm-set" data-i="${i}" data-j="${j}" aria-label="Elimina serie ${j + 1}">✕</button></td></tr>`).join('')}
+      <td><button class="icon" data-act="rm-set" data-i="${i}" data-j="${j}" aria-label="Elimina serie ${j + 1}">${ic('x')}</button></td></tr>`).join('')}
     </tbody></table>` : ''}
     <div class="row"><button class="btn" data-act="add-set" data-i="${i}">+ Serie</button>
       <button class="btn accent-line" data-act="sensor" data-i="${i}">${timed ? '⏱ Cronometro' : '◉ Conta col sensore'}</button></div>
     <div class="mini"><button data-act="swap" data-i="${i}">⇄ Sostituisci</button>
-      ${last ? `<button data-act="ss" data-i="${i}" aria-pressed="${!!it.ss}">${it.ss ? '⛓ Scollega' : '⛓ Superserie col successivo'}</button>` : ''}</div>
+      ${last ? `<button data-act="ss" data-i="${i}" aria-pressed="${!!it.ss}">${it.ss ? `${ic('link')} Scollega` : `${ic('link')} Superserie col successivo`}</button>` : ''}</div>
   </section>`;
 }
 
@@ -516,10 +526,10 @@ function viewAllena() {
     i = g.at(-1) + 1;
   }
   const head = a.past
-    ? `<div class="session-head"><div><p class="eyebrow">Allenamento passato</p><h2>${esc(a.name)}</h2></div></div>
+    ? `<div class="session-head"><h2>${esc(a.name)} <span class="tag">passato</span></h2></div>
       <div class="grid2"><label>Data e ora<input type="datetime-local" data-past="at" value="${toLocalInput(a.past.at)}" max="${toLocalInput(Date.now())}"></label>
       <label>Durata (min)<input type="number" min="1" max="600" data-past="min" value="${a.past.min}"></label></div>`
-    : `<div class="session-head"><div><p class="eyebrow">In corso</p><h2>${esc(a.name)}</h2></div><span id="elapsed" class="pill"></span></div>`;
+    : `<div class="session-head"><h2>${esc(a.name)}</h2><span id="elapsed" class="pill"></span></div>`;
   return `${head}
   <div class="live"><div><b>${sets}</b><span>serie</span></div><div><b>${fmtNum(volume(a))}</b><span>kg volume</span></div><div><b>${a.items.length}</b><span>esercizi</span></div></div>
   ${html}
@@ -574,12 +584,12 @@ function viewStorico() {
       : '<p class="muted">Completa un allenamento per vedere i progressi.</p>'}</section>
   ${best.length ? `<section class="card" style="--i:4"><h2>Record personali</h2><ul class="plain">${best.slice(0, 8).map(b => `<li class="lib"><span><b>${esc(exById(b.id).name)}</b></span><span class="pr">${b.v.toFixed(1)} kg</span></li>`).join('')}</ul></section>` : ''}
   <section class="card" style="--i:5"><h2>Traguardi <span class="muted">${ach.filter(a => a[2]).length}/${ach.length}</span></h2>
-    <div class="badges">${ach.map(([t, d, ok]) => `<div class="badge ${ok ? 'won' : ''}"><div class="medal">${ok ? '★' : '☆'}</div><b>${t}</b><span>${d}</span></div>`).join('')}</div></section>
+    <div class="badges">${ach.map(([t, d, ok]) => `<div class="badge ${ok ? 'won' : ''}"><div class="medal">${ic('star', ok)}</div><b>${t}</b><span>${d}</span></div>`).join('')}</div></section>
   <a class="btn" href="#diario">Storico completo nel Diario →</a>`;
 }
 
 const exList = (q = '', m = '') => allEx().filter(e => e.name.toLowerCase().includes(q.toLowerCase()) && (!m || e.muscles.includes(m)));
-const libItems = (q, m) => exList(q, m).map(e => `<li class="lib"><button class="ex-name" data-act="info" data-id="${esc(e.id)}"><b>${esc(e.name)}</b><span class="muted">${esc(e.eq)} · ${e.muscles.map(esc).join(', ')}${e.mode === 'time' ? ' · a tempo' : ''}</span></button>${e.custom ? `<button class="icon" data-act="rm-custom" data-id="${e.id}" aria-label="Elimina ${esc(e.name)}">✕</button>` : ''}</li>`).join('');
+const libItems = (q, m) => exList(q, m).map(e => `<li class="lib"><button class="ex-name" data-act="info" data-id="${esc(e.id)}"><b>${esc(e.name)}</b><span class="muted">${esc(e.eq)} · ${e.muscles.map(esc).join(', ')}${e.mode === 'time' ? ' · a tempo' : ''}</span></button>${e.custom ? `<button class="icon" data-act="rm-custom" data-id="${e.id}" aria-label="Elimina ${esc(e.name)}">${ic('x')}</button>` : ''}</li>`).join('');
 
 function viewEsercizi() {
   return `<section class="card" style="--i:0"><h2>Libreria esercizi <span class="muted">${allEx().length}</span></h2>
@@ -641,7 +651,6 @@ function render() {
   document.querySelectorAll('nav a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === '#' + r ? 'page' : 'false'));
   $('#nav-dot').hidden = !db.active;
   countUp(); bindBody(); tick();
-  if (r === 'oggi') init3d();
 }
 
 function go(r) {
@@ -658,29 +667,14 @@ function countUp() {
   });
 }
 
-let body3 = null, selMuscle = null;
+let selMuscle = null;
 
 function showMuscle(m) {
   selMuscle = m;
   const p = recovery()[m], info = recoveryInfo(db.sessions, exById, MUSCLES)[m];
   document.querySelectorAll('.mu.sel').forEach(x => x.classList.remove('sel'));
   document.querySelectorAll(`.mu[data-m="${m}"]`).forEach(x => x.classList.add('sel'));
-  body3?.select(m);
   $('#muscle-info').innerHTML = `<b style="color:${tint(p)}">${m} · ${p}%</b> · ${state(p)[0]}<br><span class="muted">${info.last ? `Ultimo allenamento: ${ago(info.last)}. ` : 'Mai allenato. '}${info.readyH > 0 ? `Pronto tra circa ${fmtDur(info.readyH * 60)}.` : 'Pronto da allenare.'}</span>`;
-}
-
-// Upgrade the SVG body to the WebGL one when the device supports it; the SVG stays as fallback.
-async function init3d() {
-  const box = $('#body3d');
-  if (!box) return;
-  try {
-    const gl = await import('./body3.js');
-    if (!gl.webgl()) return;
-    const rec = recovery(), css = getComputedStyle(document.documentElement);
-    const colors = Object.fromEntries(MUSCLES.map(m => [m, css.getPropertyValue('--' + state(rec[m])[1]).trim()]));
-    const api3 = await gl.mount(box, { colors, onPick: showMuscle, onSide: s => { side = s; updateFlipBtn(); }, selected: selMuscle });
-    if (api3) { body3 = api3; box.classList.add('gl'); }
-  } catch { /* stay on the SVG body */ }
 }
 
 // Drag horizontally to spin the body; release snaps to front or back.
@@ -689,7 +683,7 @@ function bindBody() {
   if (!box) return;
   const flip = box.querySelector('.flip');
   let x0 = null, base = 0, moved = false;
-  box.addEventListener('pointerdown', e => { if (box.classList.contains('gl')) return; x0 = e.clientX; base = side === 'front' ? 0 : 180; moved = false; flip.classList.add('dragging'); });
+  box.addEventListener('pointerdown', e => { x0 = e.clientX; base = side === 'front' ? 0 : 180; moved = false; flip.classList.add('dragging'); });
   box.addEventListener('pointermove', e => {
     if (x0 === null) return;
     const dx = e.clientX - x0;
@@ -709,7 +703,7 @@ function bindBody() {
   box.addEventListener('pointerup', end);
   box.addEventListener('pointercancel', end);
 }
-const updateFlipBtn = () => { const b = $('[data-act=flip]'); if (b) b.textContent = `↻ ${side === 'front' ? 'Retro' : 'Fronte'}`; };
+const updateFlipBtn = () => { const b = $('[data-act=flip]'); if (b) b.innerHTML = `${ic('flip')} ${side === 'front' ? 'Retro' : 'Fronte'}`; };
 
 /* ---------- rest timer, sound, toast ---------- */
 
@@ -779,7 +773,7 @@ function showSummary(s) {
       <div class="tile"><b>${fmtNum(volume(s))}</b><span>kg volume</span></div>
       <div class="tile"><b>${sets}</b><span>serie</span></div>
       <div class="tile"><b>${s.prs.length}</b><span>record</span></div></div>
-    ${s.prs.length ? `<ul class="plain prs">${s.prs.map((p, i) => `<li style="--i:${i}">🏆 <b>${esc(exById(p.ex).name)}</b> · ${esc(p.kind)} <span class="pr">${esc(p.value)}</span></li>`).join('')}</ul>` : ''}
+    ${s.prs.length ? `<ul class="plain prs">${s.prs.map((p, i) => `<li style="--i:${i}">${ic('trophy')} <b>${esc(exById(p.ex).name)}</b> · ${esc(p.kind)} <span class="pr">${esc(p.value)}</span></li>`).join('')}</ul>` : ''}
     <div class="row">${s.tplId && db.templates.some(t => t.id === s.tplId) ? `<button class="btn" data-act="update-tpl" data-id="${s.id}">Aggiorna il modello</button>` : ''}
     <button class="btn primary" data-act="close-sum">Fatto</button></div>`;
   $('#sum-dlg').showModal();
@@ -837,7 +831,7 @@ const ACTIONS = {
   'start-tpl': b => startFrom(db.templates.find(t => t.id === b.dataset.id)),
   'rm-tpl': b => { if (confirm('Eliminare il modello?')) { db.templates = db.templates.filter(t => t.id !== b.dataset.id); save(); render(); } },
   'rename-tpl': b => { const t = db.templates.find(x => x.id === b.dataset.id); const n = prompt('Nuovo nome', t.name); if (n) { t.name = n; save(); render(); } },
-  flip: () => { if (body3 && $('#body3d.gl')) return body3.flip(); side = side === 'front' ? 'back' : 'front'; $('#body3d .flip').style.setProperty('--ry', `${side === 'front' ? 0 : 180}deg`); updateFlipBtn(); },
+  flip: () => { side = side === 'front' ? 'back' : 'front'; $('#body3d .flip').style.setProperty('--ry', `${side === 'front' ? 0 : 180}deg`); updateFlipBtn(); },
   muscle: b => { if (!$('#body3d')?.dataset.dragged) showMuscle(b.dataset.m); },
   'add-set': b => addSet(+b.dataset.i),
   'rm-set': b => { db.active.items[+b.dataset.i].sets.splice(+b.dataset.j, 1); save(); render(); },

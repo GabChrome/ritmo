@@ -1,10 +1,10 @@
 :root {
   --bg: #07090d; --card: rgba(22, 26, 34, .72); --card-solid: #141820; --line: rgba(255,255,255,.07); --line-2: rgba(255,255,255,.12);
   --text: #eef1f6; --muted: #8a93a4; --accent: #c6f432; --accent-2: #2ee6a8; --accent-ink: #0b0f05;
-  --ok: #3ee07f; --warn: #ffc23d; --bad: #ff5d6c; --mu-off: #2a313d;
+  --ok: #3ee07f; --warn: #ffc23d; --bad: #ff5d6c; --mu-off: #364052;
   --r: 20px; --ease: cubic-bezier(.2, .8, .2, 1);
   color-scheme: dark;
-  font: 16px/1.45 system-ui, -apple-system, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  font: 16px/1.45 "Manrope", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 body { margin: 0; background: var(--bg); color: var(--text); padding: env(safe-area-inset-top) 0 calc(84px + env(safe-area-inset-bottom)); min-height: 100vh; overflow-x: hidden; }
@@ -30,7 +30,6 @@ main.enter > * { animation: rise .55s var(--ease) both; animation-delay: calc(va
 .empty { text-align: center; display: grid; gap: 10px; padding: 36px 18px; }
 .empty-ico { font-size: 3rem; color: var(--accent); animation: pulse 2.4s ease-in-out infinite; }
 .muted { color: var(--muted); font-size: .86rem; font-weight: 400; }
-.eyebrow { margin: 0 0 6px; text-transform: uppercase; letter-spacing: .12em; font-size: .7rem; color: var(--muted); font-weight: 700; }
 .label { margin: 12px 0 6px; color: var(--muted); font-size: .86rem; }
 .link { display: block; margin-top: 10px; color: var(--accent); text-decoration: none; font-weight: 600; font-size: .9rem; }
 label { display: grid; gap: 6px; color: var(--muted); font-size: .86rem; margin-bottom: 10px; }
@@ -66,7 +65,7 @@ input[type=range] { padding: 0; accent-color: var(--accent); background: none; b
 .hero-stats { display: grid; gap: 10px; text-align: right; }
 .stat b { display: block; font-size: 1.6rem; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
 .stat span { color: var(--muted); font-size: .78rem; }
-.body3d { perspective: 1100px; height: 330px; display: grid; place-items: center; position: relative; touch-action: pan-y; cursor: grab; animation: float 6s ease-in-out infinite; user-select: none; }
+.body3d { perspective: 1400px; height: 330px; display: grid; place-items: center; position: relative; touch-action: pan-y; cursor: grab; animation: float 6s ease-in-out infinite; user-select: none; }
 .body3d:active { cursor: grabbing; }
 @keyframes float { 50% { transform: translateY(-6px); } }
 .flip { position: relative; width: 165px; height: 330px; transform-style: preserve-3d; transform: rotateY(var(--ry, 0deg)); transition: transform .9s var(--ease); }
@@ -74,10 +73,10 @@ input[type=range] { padding: 0; accent-color: var(--accent); background: none; b
 .face { position: absolute; inset: 0; width: 100%; height: 100%; backface-visibility: hidden; -webkit-backface-visibility: hidden; overflow: visible; }
 .face.back { transform: rotateY(180deg); }
 .floor { position: absolute; bottom: -2px; width: 150px; height: 22px; border-radius: 50%; background: radial-gradient(closest-side, rgba(198,244,50,.25), transparent); filter: blur(2px); }
-.body .base { fill: #1a1f28; stroke: rgba(255,255,255,.06); stroke-width: 1; }
-.mu { fill: var(--c); transition: fill .5s, opacity .3s, filter .3s; cursor: pointer; stroke: rgba(0,0,0,.35); stroke-width: .8; }
-.mu.on { filter: drop-shadow(0 0 5px color-mix(in srgb, var(--c) 65%, transparent)); }
-.mu:hover, .mu.sel { filter: brightness(1.3) drop-shadow(0 0 9px var(--c)); }
+.body .base { fill: url(#bg-base); stroke: none; filter: drop-shadow(0 10px 18px rgba(0,0,0,.55)); }
+.mu { fill: var(--c); transition: fill .5s, opacity .3s, filter .3s; cursor: pointer; stroke: rgba(255,255,255,.16); stroke-width: .7; }
+.mu.on { filter: drop-shadow(0 2px 4px color-mix(in srgb, var(--c) 45%, transparent)); }
+.mu:hover, .mu.sel { filter: brightness(1.25) drop-shadow(0 2px 6px var(--c)); stroke: #fff; stroke-width: 1.2; }
 .body-ctrl { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
 .body-ctrl p { margin: 0; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; font-size: .78rem; color: var(--muted); }
@@ -290,7 +289,17 @@ h3 { margin: 18px 0 6px; }
 .nudge { display: grid; gap: 4px; text-decoration: none; color: var(--text); }
 @media (prefers-reduced-motion: reduce) { .radar .wedge { animation: none; } }
 
-/* WebGL body replaces the SVG flip card */
-.body3d.gl { height: 400px; perspective: none; animation: none; display: block; }
-.body3d.gl .flip, .body3d.gl .floor { display: none; }
-.body3d.gl canvas { display: block; }
+/* fonts (self-hosted) */
+@font-face { font-family: "Manrope"; font-style: normal; font-weight: 200 800; font-display: swap; src: url("assets/fonts/manrope-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215; }
+@font-face { font-family: "Manrope"; font-style: normal; font-weight: 200 800; font-display: swap; src: url("assets/fonts/manrope-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1EFF, U+20A0-20AB, U+20AD-20C4; }
+
+/* line icons */
+.ic { width: 1.1em; height: 1.1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -.17em; flex: none; }
+.ic.fill { fill: currentColor; }
+button .ic { margin-right: .3em; }
+button.icon .ic { margin: 0; }
+.cap { margin: 0 0 6px; font-size: .78rem; font-weight: 600; }
+.medal .ic { width: 1.5rem; height: 1.5rem; }
+::selection { background: rgba(198,244,50,.28); color: #fff; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+h1, h2, h3 { text-wrap: balance; }

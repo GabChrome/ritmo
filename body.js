@@ -3,15 +3,16 @@ const L = (tag, a) => `<${tag} ${a}/>`;
 const mirror = (tag, a) => L(tag, a) + L(tag, a.replace(/cx="(\d+)"/, (_, x) => `cx="${200 - x}"`));
 
 const BASE = [
-  L('ellipse', 'cx="100" cy="32" rx="18" ry="22"'),
-  L('rect', 'x="91" y="50" width="18" height="16" rx="6"'),
-  L('path', 'd="M58 70 Q100 56 142 70 L148 120 Q142 168 134 204 L66 204 Q58 168 52 120 Z"'),
-  mirror('ellipse', 'cx="45" cy="112" rx="12" ry="31"'),
-  mirror('ellipse', 'cx="38" cy="172" rx="9" ry="29"'),
-  mirror('circle', 'cx="35" cy="208" r="8"'),
-  mirror('ellipse', 'cx="83" cy="252" rx="18" ry="50"'),
-  mirror('ellipse', 'cx="81" cy="340" rx="12" ry="40"'),
-  mirror('ellipse', 'cx="80" cy="386" rx="13" ry="6"'),
+  L('ellipse', 'cx="100" cy="30" rx="16" ry="21"'),
+  L('rect', 'x="92" y="48" width="16" height="20" rx="7"'),
+  L('path', 'd="M60 70 Q100 56 140 70 Q150 92 147 122 Q142 160 134 206 L66 206 Q58 160 53 122 Q50 92 60 70 Z"'),
+  mirror('ellipse', 'cx="45" cy="106" rx="11" ry="30"'),
+  mirror('ellipse', 'cx="39" cy="165" rx="8.5" ry="28"'),
+  mirror('ellipse', 'cx="35" cy="203" rx="7" ry="9"'),
+  mirror('ellipse', 'cx="84" cy="252" rx="17" ry="52"'),
+  mirror('circle', 'cx="82" cy="300" r="10"'),
+  mirror('ellipse', 'cx="81" cy="342" rx="11" ry="40"'),
+  mirror('ellipse', 'cx="80" cy="388" rx="12" ry="6"'),
 ].join('');
 
 const sym = (m, tag, a) => [[m, L(tag, a)], [m, L(tag, a.replace(/cx="(\d+)"/, (_, x) => `cx="${200 - x}"`))]];
@@ -44,5 +45,5 @@ export function bodySVG(side, colorOf, { interactive = false, label = side === '
     const attrs = `data-m="${m}" class="mu${c ? ' on' : ''}" style="--c:${c || 'var(--mu-off)'}"${interactive ? ' data-act="muscle"' : ''}`;
     return el.replace(/^<(\w+) /, `<$1 ${attrs} `);
   }).join('');
-  return `<svg class="body face ${side}" viewBox="0 0 200 400" role="img" aria-label="${label}"><g class="base">${BASE}</g>${parts}</svg>`;
+  return `<svg class="body face ${side}" viewBox="0 0 200 400" role="img" aria-label="${label}"><defs><linearGradient id="bg-base" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b475b"/><stop offset="1" stop-color="#262e3c"/></linearGradient></defs><g class="base">${BASE}</g>${parts}</svg>`;
 }
