@@ -1,11 +1,12 @@
 import { createRepCounter } from './reps.js';
 import { EXERCISES, MUSCLES, EQUIPMENT } from './data.js';
-import { e1rm, isWork, workSets, volume, weekStart, streak, weeklyVolume, prs, recovery as calcRecovery } from './stats.js';
+import { e1rm, isWork, workSets, volume, weekStart, streak, weeklyVolume, prs, totals, recovery as calcRecovery } from './stats.js';
 import { bodySVG } from './body.js';
+import { parsePlan, matchExercise } from './plan.js';
 
 const KEY = 'ritmo.v1';
 const DEFAULTS = {
-  settings: { goal: 'ipertrofia', level: 'intermedio', minutes: 45, equipment: [...EQUIPMENT], rest: 90, sensitivity: 1.2, weeklyGoal: 3, increment: 2.5 },
+  settings: { goal: 'ipertrofia', level: 'intermedio', minutes: 45, equipment: [...EQUIPMENT], rest: 90, sensitivity: 1.2, weeklyGoal: 3, increment: 2.5, bodyKg: 75, apiKey: '' },
   templates: [], sessions: [], active: null, custom: [],
 };
 const SCHEME = { forza: { sets: 5, reps: 5 }, ipertrofia: { sets: 4, reps: 10 }, resistenza: { sets: 3, reps: 15 } };
@@ -19,6 +20,9 @@ let draft = null, progEx = null, side = 'front';
 let picker = null;                       // { swap: index } | null
 let sensor = { idx: -1, counter: null, onMotion: null, timer: 0, mode: 'reps', secs: 0 };
 let restEnd = 0, restTotal = 1, audio = null, lastRoute = null;
+let period = '7g', calMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime(), calSel = null;
+let tplEdit = null, importResult = null, busy = '';
+const PERIODS = [['oggi', 'Oggi'], ['7g', '7 giorni'], ['1m', '1 mese'], ['3m', '3 mesi'], ['6m', '6 mesi'], ['9m', '9 mesi'], ['1a', '1 anno'], ['tot', 'Totale']];
 
 function load(raw = localStorage.getItem(KEY)) {
   try {
@@ -71,10 +75,11 @@ function generate() {
 
 const newItem = (ex, sets, reps) => ({ ex, target: { sets, reps, kg: suggestKg(ex, reps) }, sets: [], ss: false });
 
-function startFrom(tpl) {
+// past = { at: ms, min: minutes } logs a workout done earlier: no live timer, saved at that date.
+function startFrom(tpl, past = null) {
   if (!tpl) return;
   if (db.active && !confirm('C\'è già un allenamento in corso. Sostituirlo?')) return;
-  db.active = { id: uid(), name: tpl.name, tplId: tpl.id || null, start: Date.now(), items: tpl.items.map(x => ({ ...newItem(x.ex, x.sets, x.reps), ss: !!x.ss })) };
+  db.active = { id: uid(), name: tpl.name, tplId: tpl.id || null, start: Date.now(), past, items: tpl.items.map(x => ({ ...newItem(x.ex, x.sets, x.reps), ss: !!x.ss })) };
   save(); go('allena');
 }
 
@@ -82,7 +87,7 @@ function addSet(i, reps, auto = false, kg) {
   const it = db.active.items[i], prev = it.sets.at(-1);
   it.sets.push({ kg: kg ?? prev?.kg ?? it.target.kg ?? '', reps: reps ?? prev?.reps ?? it.target.reps, type: 'normale', rpe: '', auto });
   save(); render();
-  if (!it.ss) startRest(); // inside a superset, rest only after the last exercise of the group
+  if (!it.ss && !db.active.past) startRest(); // inside a superset, rest only after the last exercise of the group
 }
 
 const toTpl = items => items.map(it => ('target' in it ? { ex: it.ex, sets: workSets(it).length || it.target.sets, reps: it.target.reps, ss: !!it.ss } : it));
@@ -99,11 +104,14 @@ function finish() {
   a.items = a.items.filter(it => it.sets.length);
   if (!a.items.length) return alert('Nessuna serie registrata: niente da salvare.');
   const s = { ...a, end: Date.now() };
-  s.prs = prs(db.sessions, s);
+  if (a.past) { s.start = a.past.at; s.end = a.past.at + Math.max(1, a.past.min) * 6e4; delete s.past; }
+  s.prs = prs(db.sessions.filter(x => x.end < s.end), s);
   db.sessions.push(s);
+  db.sessions.sort((x, y) => x.end - y.end); // past entries slot in by date
   db.active = null; restEnd = 0; save();
   showSummary(s);
-  go('storico');
+  calSel = dayKey(s.end); calMonth = new Date(new Date(s.end).getFullYear(), new Date(s.end).getMonth(), 1).getTime();
+  go('diario');
 }
 
 /* ---------- derived stats ---------- */
@@ -171,6 +179,164 @@ function body3d(colorOf, interactive = true) {
     ${bodySVG('front', colorOf, { interactive })}${bodySVG('back', colorOf, { interactive })}</div><div class="floor"></div></div>`;
 }
 
+const dayKey = t => new Date(t).setHours(0, 0, 0, 0);
+const toLocalInput = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+const fmtDur = m => (m >= 60 ? `${Math.floor(m / 60)} h ${Math.round(m % 60)} min` : `${Math.round(m)} min`);
+const isTimed = id => exById(id).mode === 'time';
+
+function periodFrom(key, now = new Date()) {
+  const d = new Date(now);
+  if (key === 'oggi') return dayKey(d);
+  if (key === '7g') return d.getTime() - 7 * 864e5;
+  if (key === '1a') { d.setFullYear(d.getFullYear() - 1); return d.getTime(); }
+  if (key === 'tot') return 0;
+  d.setMonth(d.getMonth() - parseInt(key, 10)); // '1m' '3m' '6m' '9m'
+  return d.getTime();
+}
+
+function sessionCard(s) {
+  return `<section class="card">
+    <div class="ex-head"><h3>${esc(s.name)}</h3><button class="icon" data-act="rm-session" data-id="${s.id}" aria-label="Elimina allenamento">✕</button></div>
+    <p class="muted">${fmtDate(s.end)} · ${new Date(s.start).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })} · ${fmtDur((s.end - s.start) / 6e4)} · ${fmtNum(volume(s))} kg</p>
+    ${s.prs?.length ? `<div class="chips">${s.prs.map(p => `<span class="chip pr-chip">🏆 ${esc(exById(p.ex).name)} · ${esc(p.kind)} ${esc(p.value)}</span>`).join('')}</div>` : ''}
+    ${s.items.map(it => { const timed = isTimed(it.ex); return `<div class="log-ex"><b>${esc(exById(it.ex).name)}</b>
+      <table class="log"><tbody>${it.sets.map((x, j) => `<tr class="${isWork(x) ? '' : 'muted'}"><td>${x.type === 'riscaldamento' ? 'R' : x.type === 'drop' ? 'D' : j + 1}</td>
+        <td>${esc(x.kg || 0)} kg</td><td>${esc(x.reps)} ${timed ? 's' : 'rip.'}</td><td>${x.rpe ? 'RPE ' + esc(x.rpe) : ''}${x.auto ? ' <span class="tag">sensore</span>' : ''}</td></tr>`).join('')}</tbody></table></div>`; }).join('')}
+  </section>`;
+}
+
+function calendar() {
+  const m = new Date(calMonth), y = m.getFullYear(), mo = m.getMonth();
+  const days = new Date(y, mo + 1, 0).getDate(), offset = (new Date(y, mo, 1).getDay() + 6) % 7;
+  const vol = new Map();
+  for (const s of db.sessions) vol.set(dayKey(s.end), (vol.get(dayKey(s.end)) || 0) + volume(s) + 1);
+  const max = Math.max(1, ...vol.values()), today = dayKey(Date.now());
+  const inMonth = db.sessions.filter(s => s.end >= calMonth && s.end < new Date(y, mo + 1, 1).getTime()).length;
+  const cells = [...Array(offset)].map(() => '<span></span>').concat([...Array(days)].map((_, i) => {
+    const k = new Date(y, mo, i + 1).getTime(), v = vol.get(k);
+    return `<button class="day${v ? ' trained' : ''}${k === today ? ' today' : ''}${k === calSel ? ' sel' : ''}" style="--v:${v ? 0.35 + 0.65 * (v / max) : 0}"
+      data-act="cal-day" data-k="${k}" aria-label="${new Date(k).toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })}${v ? ', allenamento registrato' : ''}" aria-pressed="${k === calSel}">${i + 1}</button>`;
+  }));
+  return `<div class="cal-head"><button class="icon" data-act="cal-prev" aria-label="Mese precedente">‹</button>
+    <div><b>${m.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' })}</b><span class="muted">${inMonth} allenamenti</span></div>
+    <button class="icon" data-act="cal-next" aria-label="Mese successivo">›</button></div>
+    <div class="cal">${['L', 'M', 'M', 'G', 'V', 'S', 'D'].map(d => `<span class="wd">${d}</span>`).join('')}${cells.join('')}</div>`;
+}
+
+function viewDiario() {
+  const t = totals(db.sessions, periodFrom(period), Infinity, db.settings.bodyKg, isTimed);
+  const sel = calSel !== null ? db.sessions.filter(s => dayKey(s.end) === calSel) : [];
+  return `
+  <section class="card" style="--i:0">${calendar()}
+    ${calSel !== null ? `<div class="day-detail"><h3>${new Date(calSel).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })}</h3>
+      ${sel.length ? '' : '<p class="muted">Nessun allenamento in questo giorno.</p>'}</div>` : '<p class="muted">Tocca un giorno per vedere l\'allenamento.</p>'}
+    <button class="btn" data-act="log-past">＋ Registra allenamento passato${calSel !== null ? ' in questo giorno' : ''}</button>
+  </section>
+  ${sel.map(sessionCard).join('')}
+  <section class="card" style="--i:1"><h2>Totali</h2>
+    <div class="chips periods" role="group" aria-label="Periodo">${PERIODS.map(([k, l]) => `<button class="chip ${k === period ? 'on' : ''}" data-act="period" data-k="${k}" aria-pressed="${k === period}">${l}</button>`).join('')}</div>
+    <div class="tiles five">
+      <div class="tile"><b data-count="${Math.round(t.volume)}">${fmtNum(t.volume)}</b><span>kg sollevati</span></div>
+      <div class="tile"><b data-count="${t.workouts}">${t.workouts}</b><span>allenamenti</span></div>
+      <div class="tile"><b>${fmtDur(t.minutes)}</b><span>tempo totale</span></div>
+      <div class="tile"><b data-count="${t.kcal}">${fmtNum(t.kcal)}</b><span>kcal stimate</span></div>
+      <div class="tile"><b data-count="${t.reps}">${fmtNum(t.reps)}</b><span>ripetizioni</span></div>
+    </div>
+    <p class="muted">Calorie stimate dal tempo di allenamento e dal tuo peso (${db.settings.bodyKg} kg, impostabile in Impostazioni).</p>
+  </section>
+  <h2 class="section-title">Registro · ${PERIODS.find(p => p[0] === period)[1].toLowerCase()}</h2>
+  ${[...t.sessions].reverse().map(sessionCard).join('') || '<p class="muted">Nessun allenamento in questo periodo.</p>'}`;
+}
+
+function planPreview() {
+  if (busy) return `<div class="card busy" role="status"><span class="spinner"></span>${esc(busy)}</div>`;
+  if (!importResult) return '';
+  if (!importResult.length) return '<p class="muted">Non ho trovato esercizi nel formato "Nome 4x10". Prova con l\'AI o correggi il testo.</p>';
+  return `<div class="plans">${importResult.map((p, i) => `<div class="plan">
+    <b>${esc(p.name)}</b>
+    <ol>${p.items.map(x => `<li>${esc(x.name)} <span class="muted">${x.sets}×${x.reps}${x.timed ? ' s' : ''}</span>${x.ex ? '' : ' <span class="tag">nuovo esercizio</span>'}</li>`).join('')}</ol>
+    <div class="row"><button class="btn primary sm" data-act="plan-save" data-i="${i}">Salva</button><button class="btn sm" data-act="plan-edit" data-i="${i}">Modifica prima</button></div>
+  </div>`).join('')}
+  ${importResult.length > 1 ? '<button class="btn primary" data-act="plan-save-all">Salva tutte</button>' : ''}</div>`;
+}
+
+function viewSchede() {
+  const rec = recovery(), hasKey = !!db.settings.apiKey;
+  return `<section class="card" style="--i:0"><div class="ex-head"><h2>Le mie schede</h2><button class="btn primary sm" data-act="new-tpl">＋ Nuova</button></div>
+    ${db.templates.length ? db.templates.map(t => `${tplRow(t, tplRecovery(t, rec))}<div class="mini"><button data-act="edit-tpl" data-id="${t.id}">✎ Modifica</button><button data-act="dup-tpl" data-id="${t.id}">⧉ Duplica</button><button data-act="rm-tpl" data-id="${t.id}">Elimina</button></div>`).join('')
+      : '<p class="muted">Crea la tua prima scheda, generala con l\'AI o importala da un PDF.</p>'}</section>
+  <section class="card ai-card" style="--i:1"><h2>✦ Crea con l'AI</h2>
+    <label for="ai-prompt">Descrivi obiettivo, giorni, attrezzatura e preferenze</label>
+    <textarea id="ai-prompt" rows="4" placeholder="Es. Voglio aumentare la massa muscolare, 4 giorni a settimana da 60 minuti, ho bilanciere, manubri e cavi. Niente squat per un problema al ginocchio."></textarea>
+    <button class="btn primary glow" data-act="ai-generate" ${busy ? 'disabled' : ''}>✦ Crea la scheda</button>
+    ${hasKey ? '' : '<p class="muted">Serve la tua chiave API di Claude: inseriscila in <a class="link inline" href="#altro">Impostazioni</a>.</p>'}
+  </section>
+  <section class="card" style="--i:2"><h2>Importa una scheda</h2>
+    <label>File PDF o di testo<input type="file" id="plan-file" accept="application/pdf,.pdf,text/plain,.txt"></label>
+    <label for="plan-text">Oppure incolla il testo</label>
+    <textarea id="plan-text" rows="4" placeholder="Giorno A:&#10;Panca piana 4x8&#10;Rematore 4x10"></textarea>
+    <button class="btn" data-act="import-run" ${busy ? 'disabled' : ''}>Estrai la scheda</button>
+    <p class="muted">${hasKey ? 'Uso l\'AI: legge anche PDF scansionati e formati liberi.' : 'Senza chiave API leggo i PDF con testo e le righe tipo "Panca piana 4x10".'}</p>
+  </section>
+  ${planPreview()}
+  <a class="btn" href="#esercizi">Libreria esercizi →</a>`;
+}
+
+function viewScheda() {
+  if (!tplEdit) return '<section class="card empty"><p>Nessuna scheda in modifica.</p><a class="btn" href="#schede">Torna alle schede</a></section>';
+  const t = tplEdit;
+  return `<section class="card" style="--i:0"><p class="eyebrow">${db.templates.some(x => x.id === t.id) ? 'Modifica scheda' : 'Nuova scheda'}</p>
+    <label>Nome<input data-tpl="name" value="${esc(t.name)}" placeholder="Es. Push A" required></label>
+    ${t.items.map((x, i) => { const e = exById(x.ex); return `<div class="tpl-item${x.ss ? ' linked' : ''}">
+      <div class="ex-head"><button class="ex-name" data-act="info" data-id="${esc(e.id)}">${esc(e.name)}<span class="muted">${esc(e.eq)} · ${e.muscles.map(esc).join(', ') || 'muscolo non indicato'}</span></button>
+        <button class="icon" data-act="tpl-rm" data-i="${i}" aria-label="Rimuovi ${esc(e.name)}">✕</button></div>
+      <div class="grid2"><label>Serie<input type="number" min="1" max="20" data-tpl="sets" data-i="${i}" value="${x.sets}"></label>
+        <label>${e.mode === 'time' ? 'Secondi' : 'Ripetizioni'}<input type="number" min="1" max="600" data-tpl="reps" data-i="${i}" value="${x.reps}"></label></div>
+      <div class="mini"><button data-act="tpl-up" data-i="${i}" ${i ? '' : 'disabled'}>↑ Su</button><button data-act="tpl-down" data-i="${i}" ${i < t.items.length - 1 ? '' : 'disabled'}>↓ Giù</button>
+        ${i < t.items.length - 1 ? `<button data-act="tpl-ss" data-i="${i}" aria-pressed="${!!x.ss}">${x.ss ? '⛓ Scollega' : '⛓ Superserie col successivo'}</button>` : ''}</div>
+    </div>`; }).join('') || '<p class="muted">Aggiungi gli esercizi della scheda.</p>'}
+    <button class="btn" data-act="pick">＋ Aggiungi esercizio</button>
+    <div class="row"><button class="btn primary" data-act="tpl-save">Salva scheda</button><button class="btn" data-act="tpl-cancel">Annulla</button></div>
+  </section>`;
+}
+
+// Turn parsed/AI plans into stored templates, creating custom exercises for unknown names.
+function planToTemplate(p) {
+  const items = p.items.map(x => {
+    let ex = x.ex || matchExercise(x.name, allEx())?.id;
+    if (!ex) {
+      ex = 'c-' + uid();
+      db.custom.push({ id: ex, name: x.name, eq: 'corpo libero', muscles: [], mode: x.timed ? 'time' : 'reps', custom: true });
+    }
+    return { ex, sets: Math.max(1, x.sets | 0), reps: Math.max(1, x.reps | 0), ss: false };
+  });
+  return { id: uid(), name: p.name || 'Scheda', items };
+}
+
+// file/text are captured before runBusy re-renders the form.
+async function readPlanInput(file, text) {
+  if (file && file.size > 20e6) throw new Error('File troppo grande (massimo 20 MB).');
+  const isPdf = file && (file.type === 'application/pdf' || /\.pdf$/i.test(file.name));
+  if (db.settings.apiKey) {
+    const { aiPlans } = await import('./ai.js');
+    const pdfBase64 = isPdf ? await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = ko; r.readAsDataURL(file); }) : null;
+    const body = isPdf ? text : [file && !isPdf ? await file.text() : '', text].filter(Boolean).join('\n');
+    return fromAi(await aiPlans({ apiKey: db.settings.apiKey, prompt: body, pdfBase64, library: allEx().map(e => e.name), mode: 'leggi' }));
+  }
+  let src = text;
+  if (file) src = (isPdf ? await (await import('./ai.js')).pdfText(await file.arrayBuffer()) : await file.text()) + '\n' + text;
+  return parsePlan(src, allEx(), file ? file.name.replace(/\.\w+$/, '') : 'Scheda importata');
+}
+
+const fromAi = schede => schede.map(s => ({ name: s.nome, items: s.esercizi.map(e => { const m = matchExercise(e.nome, allEx()); return { name: m?.name || e.nome, ex: m?.id || null, sets: e.serie, reps: e.ripetizioni, timed: e.a_tempo }; }) }));
+
+async function runBusy(label, fn) {
+  busy = label; importResult = null; render();
+  try { importResult = await fn(); }
+  catch (e) { alert(e.message || 'Qualcosa è andato storto.'); }
+  finally { busy = ''; render(); document.querySelector('.plans')?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' }); }
+}
+
 /* ---------- views ---------- */
 
 function viewOggi() {
@@ -203,7 +369,7 @@ function viewOggi() {
     <button class="btn primary glow" data-act="generate">✦ ${draft ? 'Rigenera' : 'Genera allenamento'}</button>
     ${draft ? viewDraft() : ''}
   </section>
-  ${tpls.length ? `<section class="card" style="--i:2"><h2>I tuoi modelli</h2>${tpls.slice(0, 4).map(({ t, r }) => tplRow(t, r)).join('')}<a class="link" href="#altro">Tutti i modelli →</a></section>` : ''}
+  ${tpls.length ? `<section class="card" style="--i:2"><h2>I tuoi modelli</h2>${tpls.slice(0, 4).map(({ t, r }) => tplRow(t, r)).join('')}<a class="link" href="#schede">Tutte le schede →</a></section>` : ''}
   <button class="btn" data-act="start-empty" style="--i:3">Allenamento libero</button>`;
 }
 
@@ -258,7 +424,12 @@ function viewAllena() {
     html += g.length > 1 ? `<div class="superset"><span class="ss-label">${g.length > 2 ? 'Circuito' : 'Superserie'}</span>${cards}</div>` : cards;
     i = g.at(-1) + 1;
   }
-  return `<div class="session-head"><div><p class="eyebrow">In corso</p><h2>${esc(a.name)}</h2></div><span id="elapsed" class="pill"></span></div>
+  const head = a.past
+    ? `<div class="session-head"><div><p class="eyebrow">Allenamento passato</p><h2>${esc(a.name)}</h2></div></div>
+      <div class="grid2"><label>Data e ora<input type="datetime-local" data-past="at" value="${toLocalInput(a.past.at)}" max="${toLocalInput(Date.now())}"></label>
+      <label>Durata (min)<input type="number" min="1" max="600" data-past="min" value="${a.past.min}"></label></div>`
+    : `<div class="session-head"><div><p class="eyebrow">In corso</p><h2>${esc(a.name)}</h2></div><span id="elapsed" class="pill"></span></div>`;
+  return `${head}
   <div class="live"><div><b>${sets}</b><span>serie</span></div><div><b>${fmtNum(volume(a))}</b><span>kg volume</span></div><div><b>${a.items.length}</b><span>esercizi</span></div></div>
   ${html}
   <button class="btn" data-act="pick">+ Aggiungi esercizio</button>
@@ -292,13 +463,7 @@ function viewStorico() {
   ${best.length ? `<section class="card" style="--i:4"><h2>Record personali</h2><ul class="plain">${best.slice(0, 8).map(b => `<li class="lib"><span><b>${esc(exById(b.id).name)}</b></span><span class="pr">${b.v.toFixed(1)} kg</span></li>`).join('')}</ul></section>` : ''}
   <section class="card" style="--i:5"><h2>Traguardi <span class="muted">${ach.filter(a => a[2]).length}/${ach.length}</span></h2>
     <div class="badges">${ach.map(([t, d, ok]) => `<div class="badge ${ok ? 'won' : ''}"><div class="medal">${ok ? '★' : '☆'}</div><b>${t}</b><span>${d}</span></div>`).join('')}</div></section>
-  <h2 class="section-title">Storico</h2>
-  ${[...db.sessions].reverse().map(s => `<section class="card">
-    <div class="ex-head"><h3>${esc(s.name)}</h3><button class="icon" data-act="rm-session" data-id="${s.id}" aria-label="Elimina allenamento">✕</button></div>
-    <p class="muted">${fmtDate(s.end)} · ${Math.round((s.end - s.start) / 60000)} min · ${fmtNum(volume(s))} kg</p>
-    ${s.prs?.length ? `<div class="chips">${s.prs.map(p => `<span class="chip pr-chip">🏆 ${esc(exById(p.ex).name)} · ${esc(p.kind)} ${esc(p.value)}</span>`).join('')}</div>` : ''}
-    <ul class="plain">${s.items.map(it => `<li><b>${esc(exById(it.ex).name)}</b> ${it.sets.map(x => `<span class="${isWork(x) ? '' : 'muted'}">${esc(x.reps)}×${esc(x.kg || 0)}</span>`).join(' · ')}</li>`).join('')}</ul>
-  </section>`).join('') || '<p class="muted">Ancora nessun allenamento.</p>'}`;
+  <a class="btn" href="#diario">Storico completo nel Diario →</a>`;
 }
 
 const exList = (q = '', m = '') => allEx().filter(e => e.name.toLowerCase().includes(q.toLowerCase()) && (!m || e.muscles.includes(m)));
@@ -321,19 +486,20 @@ function viewEsercizi() {
 }
 
 function viewAltro() {
-  const st = db.settings, rec = recovery();
-  return `<section class="card" style="--i:0"><h2>Modelli</h2>
-    ${db.templates.length ? db.templates.map(t => `${tplRow(t, tplRecovery(t, rec))}<div class="mini"><button data-act="rm-tpl" data-id="${t.id}">Elimina</button><button data-act="rename-tpl" data-id="${t.id}">Rinomina</button></div>`).join('')
-      : '<p class="muted">Salva un allenamento generato o in corso come modello.</p>'}</section>
-  <section class="card" style="--i:1"><h2>Impostazioni</h2>
+  const st = db.settings;
+  return `<section class="card" style="--i:0"><h2>Impostazioni</h2>
     <div class="grid2">
       <label>Recupero tra le serie (s)<input type="number" min="0" step="5" data-setting="rest" value="${st.rest}"></label>
       <label>Obiettivo settimanale<input type="number" min="1" max="14" data-setting="weeklyGoal" value="${st.weeklyGoal}"></label>
       <label>Incremento carico (kg)<input type="number" min="0.5" step="0.5" data-setting="increment" value="${st.increment}"></label>
+      <label>Peso corporeo (kg)<input type="number" min="30" max="250" step="0.5" data-setting="bodyKg" value="${st.bodyKg}"></label>
     </div>
     <label>Sensibilità del sensore: <output id="sens-out">${st.sensitivity}</output>
       <input type="range" min="0.5" max="3" step="0.1" data-setting="sensitivity" value="${st.sensitivity}"></label>
     <p class="muted">Più bassa conta movimenti più lenti o piccoli; più alta evita falsi conteggi.</p></section>
+  <section class="card" style="--i:1"><h2>Intelligenza artificiale</h2>
+    <label>Chiave API di Claude<input type="password" autocomplete="off" spellcheck="false" data-setting="apiKey" value="${esc(st.apiKey)}" placeholder="sk-ant-…"></label>
+    <p class="muted">Serve per creare schede con l'AI e leggere PDF complessi. La chiave resta solo su questo dispositivo e viene inviata soltanto ad Anthropic. Ogni scheda costa pochi centesimi, addebitati sul tuo account della Claude Console (console.anthropic.com).</p></section>
   <section class="card" style="--i:2"><h2>Dati</h2>
     <p class="muted">I dati restano su questo dispositivo. Esporta e importa il file per spostarli tra iPhone e PC.</p>
     <div class="row"><button class="btn" data-act="export">Esporta backup</button><button class="btn" data-act="export-csv">Esporta CSV</button>
@@ -341,7 +507,7 @@ function viewAltro() {
     <button class="btn danger" data-act="reset">Cancella tutti i dati</button></section>`;
 }
 
-const VIEWS = { oggi: viewOggi, allena: viewAllena, storico: viewStorico, esercizi: viewEsercizi, altro: viewAltro };
+const VIEWS = { oggi: viewOggi, allena: viewAllena, diario: viewDiario, storico: viewStorico, schede: viewSchede, scheda: viewScheda, esercizi: viewEsercizi, altro: viewAltro };
 
 function render() {
   const r = route();
@@ -542,7 +708,9 @@ const ACTIONS = {
   pick: () => openPicker(),
   'pick-ex': b => {
     const { goal, level } = db.settings, sc = SCHEME[goal];
-    if (picker) {
+    if (route() === 'scheda' && tplEdit) {
+      tplEdit.items.push({ ex: b.dataset.id, sets: Math.max(2, sc.sets + LEVELS[level].sets), reps: exById(b.dataset.id).mode === 'time' ? 30 : sc.reps, ss: false });
+    } else if (picker) {
       const it = db.active.items[picker.swap];
       Object.assign(it, { ex: b.dataset.id, target: { ...it.target, kg: suggestKg(b.dataset.id, it.target.reps) } });
       toast('Esercizio sostituito');
@@ -577,6 +745,48 @@ const ACTIONS = {
     t.items = toTpl(s.items); save(); toast('Modello aggiornato'); $('#sum-dlg').close(); render();
   },
   'close-sum': () => $('#sum-dlg').close(),
+  'cal-prev': () => { const d = new Date(calMonth); calMonth = new Date(d.getFullYear(), d.getMonth() - 1, 1).getTime(); render(); },
+  'cal-next': () => { const d = new Date(calMonth); calMonth = new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime(); render(); },
+  'cal-day': b => { calSel = +b.dataset.k === calSel ? null : +b.dataset.k; render(); },
+  period: b => { period = b.dataset.k; render(); },
+  'log-past': () => {
+    const base = calSel ?? dayKey(Date.now());
+    const at = Math.min(Date.now() - 60 * 6e4, base + 18 * 36e5); // default 18:00, never in the future
+    startFrom({ name: 'Allenamento registrato', items: [] }, { at, min: 60 });
+  },
+  'new-tpl': () => { tplEdit = { id: uid(), name: '', items: [] }; go('scheda'); },
+  'edit-tpl': b => { tplEdit = structuredClone(db.templates.find(t => t.id === b.dataset.id)); go('scheda'); },
+  'dup-tpl': b => { const t = structuredClone(db.templates.find(x => x.id === b.dataset.id)); db.templates.push({ ...t, id: uid(), name: t.name + ' (copia)' }); save(); render(); toast('Scheda duplicata'); },
+  'tpl-rm': b => { tplEdit.items.splice(+b.dataset.i, 1); render(); },
+  'tpl-up': b => { const i = +b.dataset.i, a = tplEdit.items; [a[i - 1], a[i]] = [a[i], a[i - 1]]; render(); },
+  'tpl-down': b => { const i = +b.dataset.i, a = tplEdit.items; [a[i + 1], a[i]] = [a[i], a[i + 1]]; render(); },
+  'tpl-ss': b => { const x = tplEdit.items[+b.dataset.i]; x.ss = !x.ss; render(); },
+  'tpl-save': () => {
+    if (!tplEdit.name.trim()) return alert('Dai un nome alla scheda.');
+    if (!tplEdit.items.length) return alert('Aggiungi almeno un esercizio.');
+    const i = db.templates.findIndex(t => t.id === tplEdit.id);
+    if (i >= 0) db.templates[i] = tplEdit; else db.templates.push(tplEdit);
+    tplEdit = null; save(); go('schede'); toast('Scheda salvata');
+  },
+  'tpl-cancel': () => { tplEdit = null; go('schede'); },
+  'ai-generate': () => {
+    const prompt = $('#ai-prompt').value.trim();
+    if (!db.settings.apiKey) { alert('Inserisci prima la tua chiave API di Claude in Impostazioni.'); return go('altro'); }
+    if (!prompt) return alert('Descrivi cosa vuoi ottenere.');
+    runBusy('Sto creando la scheda con l\'AI…', async () => {
+      const { aiPlans } = await import('./ai.js');
+      const { equipment, level } = db.settings;
+      return fromAi(await aiPlans({ apiKey: db.settings.apiKey, prompt: `${prompt}\n\nLivello: ${level}. Attrezzatura disponibile: ${equipment.join(', ')}.`, library: allEx().map(e => e.name), mode: 'crea' }));
+    });
+  },
+  'import-run': () => {
+    const file = $('#plan-file').files[0], text = $('#plan-text').value.trim();
+    if (!file && !text) return alert('Scegli un file o incolla il testo della scheda.');
+    runBusy(db.settings.apiKey ? 'Leggo la scheda con l\'AI…' : 'Leggo la scheda…', () => readPlanInput(file, text));
+  },
+  'plan-save': b => { db.templates.push(planToTemplate(importResult[+b.dataset.i])); importResult.splice(+b.dataset.i, 1); save(); render(); toast('Scheda salvata'); },
+  'plan-save-all': () => { importResult.forEach(p => db.templates.push(planToTemplate(p))); importResult = null; save(); render(); toast('Schede salvate'); },
+  'plan-edit': b => { tplEdit = planToTemplate(importResult[+b.dataset.i]); save(); go('scheda'); },
   discard: () => { if (confirm('Annullare l\'allenamento? Le serie registrate andranno perse.')) { db.active = null; restEnd = 0; save(); render(); } },
   'rm-session': b => { if (confirm('Eliminare questo allenamento dallo storico?')) { db.sessions = db.sessions.filter(s => s.id !== b.dataset.id); save(); render(); } },
   'rm-custom': b => { db.custom = db.custom.filter(e => e.id !== b.dataset.id); save(); render(); },
@@ -609,8 +819,15 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.setting) {
-    db.settings[t.dataset.setting] = t.type === 'number' || t.type === 'range' ? +t.value : t.value;
+    db.settings[t.dataset.setting] = t.type === 'number' || t.type === 'range' ? +t.value : t.value.trim();
     save();
+  } else if (t.dataset.past && db.active?.past) {
+    const v = t.dataset.past === 'at' ? new Date(t.value).getTime() : +t.value;
+    if (Number.isFinite(v) && v > 0) db.active.past[t.dataset.past] = t.dataset.past === 'at' ? Math.min(v, Date.now()) : v;
+    save();
+  } else if (t.dataset.tpl && tplEdit) {
+    if (t.dataset.tpl === 'name') tplEdit.name = t.value;
+    else tplEdit.items[+t.dataset.i][t.dataset.tpl] = Math.max(1, +t.value || 1);
   } else if (t.dataset.field) {
     db.active.items[+t.dataset.i].sets[+t.dataset.j][t.dataset.field] = t.value === '' ? '' : +t.value;
     save();

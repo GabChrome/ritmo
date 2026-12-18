@@ -49,6 +49,19 @@ export function prs(prior, session) {
   return out;
 }
 
+// Totals for sessions ending in [from, to). Calories: strength training ≈ 5 MET × body kg × hours.
+// shortcut: flat MET estimate, no heart rate; upgrade if a HR source is ever available.
+export function totals(sessions, from = 0, to = Infinity, bodyKg = 75, isTimed = () => false) {
+  const list = sessions.filter(s => s.end >= from && s.end < to);
+  const minutes = list.reduce((m, s) => m + Math.max(0, s.end - s.start) / 6e4, 0);
+  const reps = list.reduce((n, s) => n + s.items.filter(it => !isTimed(it.ex)).reduce((a, it) => a + workSets(it).reduce((b, x) => b + (+x.reps || 0), 0), 0), 0);
+  return {
+    sessions: list, workouts: list.length, minutes, reps,
+    volume: list.reduce((v, s) => v + volume(s), 0),
+    kcal: Math.round(5 * bodyKg * (minutes / 60)),
+  };
+}
+
 // % recovered per muscle: each recent work set adds fatigue decaying with a ~24h time constant.
 export function recovery(sessions, exById, muscles, now = Date.now()) {
   const fat = Object.fromEntries(muscles.map(m => [m, 0]));
