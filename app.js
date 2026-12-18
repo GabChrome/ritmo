@@ -182,7 +182,7 @@ function lineChart(id) {
 }
 
 function body3d(colorOf, interactive = true) {
-  return `<div class="body3d" id="body3d"><div class="flip" style="--ry:${side === 'front' ? 0 : 180}deg">
+  return `<div class="body3d" id="body3d"><div class="flip">
     ${bodySVG('front', colorOf, { interactive })}${bodySVG('back', colorOf, { interactive })}</div><div class="floor"></div></div>`;
 }
 
@@ -497,7 +497,7 @@ function viewOggi() {
       <label>Obiettivo<select data-setting="goal">${Object.keys(SCHEME).map(g => `<option ${g === st.goal ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
       <label>Livello<select data-setting="level">${Object.keys(LEVELS).map(g => `<option ${g === st.level ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
     </div>
-    <label>Durata: <output id="min-out">${st.minutes}</output> min<input type="range" min="15" max="120" step="5" data-setting="minutes" value="${st.minutes}"></label>
+    <label><span>Durata: <output id="min-out">${st.minutes}</output> min</span><input type="range" min="15" max="120" step="5" data-setting="minutes" value="${st.minutes}"></label>
     <p class="label">Attrezzatura disponibile</p>
     <div class="chips">${EQUIPMENT.map(e => `<button class="chip ${st.equipment.includes(e) ? 'on' : ''}" data-act="eq" data-v="${e}" aria-pressed="${st.equipment.includes(e)}">${e}</button>`).join('')}</div>
     <button class="btn primary glow" data-act="generate">${ic('spark')} ${draft ? 'Rigenera' : 'Genera allenamento'}</button>
@@ -687,7 +687,7 @@ function viewAltro() {
       <label>Tema<select data-setting="theme">${[['auto', 'Come il telefono'], ['dark', 'Scuro'], ['light', 'Chiaro']].map(([v, l]) => `<option value="${v}" ${v === st.theme ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label>Incremento carico (kg)<input type="number" min="0.5" step="0.5" data-setting="increment" value="${st.increment}"></label>
     </div>
-    <label>Sensibilità del sensore: <output id="sens-out">${st.sensitivity}</output>
+    <label><span>Sensibilità del sensore: <output id="sens-out">${st.sensitivity}</output></span>
       <input type="range" min="0.5" max="3" step="0.1" data-setting="sensitivity" value="${st.sensitivity}"></label>
     <p class="muted">Più bassa conta movimenti più lenti o piccoli; più alta evita falsi conteggi.</p></section>
   <section class="card" style="--i:1"><h2>Intelligenza artificiale</h2>
@@ -708,7 +708,8 @@ const VIEWS = { oggi: viewOggi, allena: viewAllena, diario: viewDiario, storico:
 function render() {
   const r = route();
   $('#main').innerHTML = VIEWS[r]();
-  $('#main').classList.toggle('enter', r !== lastRoute);
+  $('#main').dataset.view = r;
+  $('#main').classList.toggle('enter', r !== lastRoute && !(document.startViewTransition && !reduced));
   lastRoute = r;
   document.querySelectorAll('nav a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === '#' + r ? 'page' : 'false'));
   liveBar();
@@ -719,6 +720,14 @@ function liveBar() {
   const b = $('#live-bar');
   b.hidden = !db.active || route() === 'allena';
   if (db.active) $('#live-name').textContent = db.active.past ? 'Allenamento passato' : db.active.name;
+}
+
+// In-page changes (filters, month, day): a soft cross-fade instead of a hard swap.
+function smooth(fn) {
+  if (!document.startViewTransition || reduced) return fn();
+  const root = document.documentElement;
+  root.classList.add('vt-soft');
+  document.startViewTransition(fn).finished.finally(() => root.classList.remove('vt-soft'));
 }
 
 function go(r) {
@@ -746,27 +755,44 @@ function showMuscle(m) {
 }
 
 // Drag horizontally to spin the body; release snaps to front or back.
+// The figure turns like a card: faces are squeezed on X and swapped at 90°. Plain 2D, so it works on every browser.
+let bodyAng = 0, spinRaf = 0;
+const sideAt = ang => (Math.cos(ang * Math.PI / 180) > 0 ? 'front' : 'back');
+function applySpin(box, ang) {
+  const c = Math.cos(ang * Math.PI / 180), f = box.querySelector('.face.front'), k = box.querySelector('.face.back');
+  f.style.visibility = c > 0 ? 'visible' : 'hidden'; k.style.visibility = c > 0 ? 'hidden' : 'visible';
+  f.style.transform = k.style.transform = `scaleX(${Math.max(Math.abs(c), 0.015)})`;
+}
+function spinTo(box, to) {
+  cancelAnimationFrame(spinRaf);
+  const from = bodyAng, t0 = performance.now(), dur = reduced ? 0 : 520;
+  const step = now => {
+    const t = dur ? Math.min(1, (now - t0) / dur) : 1;
+    bodyAng = from + (to - from) * (1 - (1 - t) ** 3);
+    applySpin(box, bodyAng);
+    if (t < 1) spinRaf = requestAnimationFrame(step);
+    else { bodyAng = ((to % 360) + 360) % 360; side = sideAt(bodyAng); updateFlipBtn(); }
+  };
+  spinRaf = requestAnimationFrame(step);
+}
 function bindBody() {
   const box = $('#body3d');
   if (!box) return;
-  const flip = box.querySelector('.flip');
+  applySpin(box, bodyAng);
   let x0 = null, base = 0, moved = false;
-  box.addEventListener('pointerdown', e => { x0 = e.clientX; base = side === 'front' ? 0 : 180; moved = false; flip.classList.add('dragging'); });
+  box.addEventListener('pointerdown', e => { cancelAnimationFrame(spinRaf); x0 = e.clientX; base = bodyAng; moved = false; });
   box.addEventListener('pointermove', e => {
     if (x0 === null) return;
     const dx = e.clientX - x0;
-    if (Math.abs(dx) > 6) { moved = true; box.setPointerCapture?.(e.pointerId); }
-    flip.style.setProperty('--ry', `${base + dx * 0.9}deg`);
+    if (Math.abs(dx) > 5) { moved = true; box.setPointerCapture?.(e.pointerId); }
+    if (moved) { bodyAng = base + dx * 1.4; applySpin(box, bodyAng); }
   });
-  const end = e => {
+  const end = () => {
     if (x0 === null) return;
-    flip.classList.remove('dragging');
-    const ang = base + (e.clientX - x0) * 0.9;
-    const norm = ((ang % 360) + 360) % 360;
-    side = norm > 90 && norm < 270 ? 'back' : 'front';
-    flip.style.setProperty('--ry', `${side === 'front' ? 0 : 180}deg`);
     x0 = null;
-    if (moved) { box.dataset.dragged = '1'; setTimeout(() => delete box.dataset.dragged, 50); updateFlipBtn(); }
+    if (!moved) return;
+    box.dataset.dragged = '1'; setTimeout(() => delete box.dataset.dragged, 50);
+    spinTo(box, Math.round(bodyAng / 180) * 180);
   };
   box.addEventListener('pointerup', end);
   box.addEventListener('pointercancel', end);
@@ -899,7 +925,7 @@ const ACTIONS = {
   'start-tpl': b => startFrom(db.templates.find(t => t.id === b.dataset.id)),
   'rm-tpl': b => { if (confirm('Eliminare il modello?')) { db.templates = db.templates.filter(t => t.id !== b.dataset.id); save(); render(); } },
   'rename-tpl': b => { const t = db.templates.find(x => x.id === b.dataset.id); const n = prompt('Nuovo nome', t.name); if (n) { t.name = n; save(); render(); } },
-  flip: () => { side = side === 'front' ? 'back' : 'front'; $('#body3d .flip').style.setProperty('--ry', `${side === 'front' ? 0 : 180}deg`); updateFlipBtn(); },
+  flip: () => { const box = $('#body3d'); if (box) spinTo(box, Math.round(bodyAng / 180) * 180 + 180); },
   muscle: b => { if (!$('#body3d')?.dataset.dragged) showMuscle(b.dataset.m); },
   'add-set': b => addSet(+b.dataset.i),
   'rm-set': b => { db.active.items[+b.dataset.i].sets.splice(+b.dataset.j, 1); save(); render(); },
@@ -968,10 +994,10 @@ const ACTIONS = {
     if (!pw) return;
     try { await api('/api/reset', { method: 'POST', token: auth.token, body: { email: b.dataset.email, password: pw } }); toast('Password cambiata'); } catch (e) { alert(e.message); }
   },
-  'cal-prev': () => { const d = new Date(calMonth); calMonth = new Date(d.getFullYear(), d.getMonth() - 1, 1).getTime(); render(); },
-  'cal-next': () => { const d = new Date(calMonth); calMonth = new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime(); render(); },
-  'cal-day': b => { calSel = +b.dataset.k === calSel ? null : +b.dataset.k; render(); },
-  period: b => { period = b.dataset.k; render(); },
+  'cal-prev': () => { const d = new Date(calMonth); calMonth = new Date(d.getFullYear(), d.getMonth() - 1, 1).getTime(); smooth(render); },
+  'cal-next': () => { const d = new Date(calMonth); calMonth = new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime(); smooth(render); },
+  'cal-day': b => { calSel = +b.dataset.k === calSel ? null : +b.dataset.k; smooth(render); },
+  period: b => { period = b.dataset.k; smooth(render); },
   'log-past': () => {
     const base = calSel ?? dayKey(Date.now());
     const at = Math.min(Date.now() - 60 * 6e4, base + 18 * 36e5); // default 18:00, never in the future

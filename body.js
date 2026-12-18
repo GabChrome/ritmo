@@ -1,5 +1,6 @@
-// Stylized front/back body as SVG, drawn with natural proportions (about 7.5 heads tall).
-// Every shape is drawn for the right half and mirrored; muscles carry data-m so taps and colours map to muscle groups.
+// Stylized anatomical figure as SVG (original drawing, about 7.5 heads tall).
+// Shapes are drawn for the right half and mirrored. Tracked muscles carry data-m (tap + recovery colour);
+// the rest are neutral anatomy shapes (class "mx") that only add realism.
 const MIRROR = 'transform="translate(200 0) scale(-1 1)"';
 const el = (tag, a, extra = '') => `<${tag} ${a} ${extra}/>`;
 const both = (tag, a, m) => [[m, el(tag, a)], [m, el(tag, a, MIRROR)]];
@@ -12,32 +13,57 @@ const BASE = [
   ...['', MIRROR].flatMap(t => [
     el('path', 'd="M140 79 Q155 80 157 98 Q158 126 154 150 L141 150 Q141 118 135 99 Z"', t),
     el('path', 'd="M154 148 Q159 170 161 196 L151 198 Q143 176 141 148 Z"', t),
-    el('ellipse', 'cx="157" cy="210" rx="6" ry="11"', t),
+    el('path', 'd="M153 198 Q164 200 165 214 Q164 226 158 228 Q153 220 151 206 Z"', t),
     el('path', 'd="M101 212 L134 210 Q143 250 131 298 L110 298 Q99 252 101 212 Z"', t),
     el('ellipse', 'cx="120" cy="302" rx="11.5" ry="10"', t),
     el('path', 'd="M109 308 Q106 342 112 378 L127 378 Q133 342 131 308 Z"', t),
     el('path', 'd="M110 376 L128 376 Q134 386 130 391 L108 391 Q106 382 110 376 Z"', t),
-  ])
+  ]),
 ].join('');
 
+// Neutral anatomy (not tracked): drawn under the tracked muscles.
+const nx = d => [el('path', `d="${d}" class="mx"`), el('path', `d="${d}" class="mx"`, MIRROR)].join('');
 const DELT = 'M134 78 Q153 76 157 97 Q156 113 146 117 Q138 101 132 88 Z';
+const FRONT_NEUTRAL = [
+  'M108 64 Q124 68 136 79 L129 81 Q118 75 109 72 Z', // trapezius slope
+  'M101 60 L107 59 L116 73 L109 75 Z', // neck
+  'M124 121 Q131 125 130 150 Q128 166 124 172 Q121 150 120 128 Z', // obliques
+  'M152 104 Q157 114 155 130 L153 146 Q152 126 150 106 Z', // triceps edge
+  'M153 152 Q158 172 160 194 L152 196 Q146 176 143 152 Z', // forearm
+  'M101 206 L118 210 L111 232 L101 226 Z', // hip flexor
+  'M113 300 Q121 296 126 302 Q122 312 113 310 Z', // knee
+].map(nx).join('');
+const BACK_NEUTRAL = [
+  'M101 60 L107 59 L116 73 L109 75 Z',
+  'M152 104 Q157 114 155 130 L153 146 Q152 126 150 106 Z',
+  'M153 152 Q158 172 160 194 L152 196 Q146 176 143 152 Z',
+  'M124 120 Q131 124 130 150 Q128 166 124 172 Q121 150 120 128 Z', // obliques
+  'M113 300 Q121 296 126 302 Q122 312 113 310 Z',
+].map(nx).join('');
+
 const MUSCLES = {
   front: [
     ...path('spalle', DELT),
-    ...path('petto', 'M101 80 Q122 76 136 90 Q134 110 122 119 Q108 121 101 113 Z'),
+    ...path('petto', 'M102 82 Q122 77 136 91 Q134 111 122 119 Q108 121 102 114 Z'),
     ...path('bicipiti', 'M142 100 Q152 100 153 118 Q153 136 149 146 L142 146 Q139 124 142 100 Z'),
-    ...[124, 143, 162].flatMap(y => both('rect', `x="103" y="${y}" width="16" height="16" rx="6"`, 'addome')),
-    ...path('quadricipiti', 'M103 222 L132 220 Q138 250 130 290 L112 290 Q103 255 103 222 Z'),
-    ...path('polpacci', 'M110 314 Q109 340 113 366 L125 366 Q130 340 129 314 Z'),
+    ...[123, 141, 159].flatMap(y => both('rect', `x="102" y="${y}" width="16" height="15.5" rx="5.5"`, 'addome')),
+    ...path('quadricipiti', 'M108 226 Q116 224 122 228 Q124 258 118 288 L112 288 Q106 258 108 226 Z'),
+    ...path('quadricipiti', 'M124 224 Q136 226 135 250 Q133 272 128 288 L121 288 Q125 258 124 224 Z'),
+    ...path('quadricipiti', 'M103 232 Q106 230 106 252 Q107 272 110 288 L105 288 Q100 262 103 232 Z'),
+    ...path('polpacci', 'M112 316 Q111 340 114 366 L121 366 Q122 340 121 316 Z'),
+    ...path('polpacci', 'M123 316 Q131 332 128 362 L123 362 Z'),
   ],
   back: [
     ...path('schiena', 'M101 66 L108 66 Q124 70 136 80 L118 104 L101 97 Z'),
-    ...path('schiena', 'M104 102 Q124 110 132 110 Q128 142 122 166 Q110 172 102 164 Z'),
+    ...path('schiena', 'M104 104 Q126 110 133 108 Q129 142 123 168 Q111 172 103 164 Z'),
+    ...path('schiena', 'M103 172 Q112 170 120 172 L118 193 Q110 198 103 193 Z'),
     ...path('spalle', DELT),
     ...path('tricipiti', 'M142 98 Q153 98 154 118 Q154 136 149 146 L142 146 Q138 124 142 98 Z'),
-    ...path('glutei', 'M101 196 Q122 190 134 202 Q139 223 118 229 Q103 227 101 217 Z'),
-    ...path('femorali', 'M103 233 L132 231 Q138 258 130 292 L112 292 Q103 264 103 233 Z'),
-    ...path('polpacci', 'M109 310 Q105 332 112 352 Q118 367 126 352 Q132 332 130 310 Z'),
+    ...path('glutei', 'M101 198 Q122 192 134 204 Q139 224 118 230 Q103 228 101 218 Z'),
+    ...path('femorali', 'M103 234 Q112 232 118 236 Q119 262 113 292 L108 292 Q102 266 103 234 Z'),
+    ...path('femorali', 'M121 232 Q134 232 135 254 Q133 274 128 292 L119 292 Q123 262 121 232 Z'),
+    ...path('polpacci', 'M109 312 Q106 334 111 354 Q115 364 119 352 Q121 332 119 312 Z'),
+    ...path('polpacci', 'M122 312 Q123 332 121 352 Q126 364 130 350 Q133 332 129 312 Z'),
   ],
 };
 
@@ -48,5 +74,5 @@ export function bodySVG(side, colorOf, { interactive = false, label = side === '
     const attrs = `data-m="${m}" class="mu${c ? ' on' : ''}" style="--c:${c || 'var(--mu-off)'}"${interactive ? ' data-act="muscle"' : ''}`;
     return e.replace(/^<(\w+) /, `<$1 ${attrs} `);
   }).join('');
-  return `<svg class="body face ${side}" viewBox="30 0 140 400" role="img" aria-label="${label}"><defs><linearGradient id="bg-base" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--b1)"/><stop offset="1" style="stop-color:var(--b2)"/></linearGradient></defs><g class="base">${BASE}</g>${parts}</svg>`;
+  return `<svg class="body face ${side}" viewBox="30 0 140 400" role="img" aria-label="${label}"><defs><linearGradient id="bg-base" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--b1)"/><stop offset="1" style="stop-color:var(--b2)"/></linearGradient></defs><g class="base">${BASE}</g>${side === 'front' ? FRONT_NEUTRAL : BACK_NEUTRAL}${parts}</svg>`;
 }
