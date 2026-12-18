@@ -62,17 +62,62 @@ export function totals(sessions, from = 0, to = Infinity, bodyKg = 75, isTimed =
   };
 }
 
-// % recovered per muscle: each recent work set adds fatigue decaying with a ~24h time constant.
-export function recovery(sessions, exById, muscles, now = Date.now()) {
-  const fat = Object.fromEntries(muscles.map(m => [m, 0]));
+// Recovery time constant in hours: big muscles recover slower than small ones.
+// shortcut: typical population averages, not personal data; tune here if they feel off.
+export const TAU = { petto: 30, schiena: 34, spalle: 24, bicipiti: 20, tricipiti: 20, quadricipiti: 36, femorali: 36, glutei: 34, polpacci: 18, addome: 18 };
+const FATIGUE_PER_PCT = 13; // one unit of fatigue costs this many % of recovery
+const READY = 90;           // a muscle counts as ready at this %
+
+// Effort of one set: heavier relative to your best (e1RM) and higher RPE cost more.
+function effort(set, best) {
+  const ratio = +set.kg > 0 && best > 0 ? Math.min(1, Math.max(0.4, e1rm(set) / best)) : 0.8;
+  return (0.5 + 0.5 * ratio) * (+set.rpe ? 0.5 + set.rpe / 16 : 1);
+}
+
+function fatigue(sessions, exById, muscles, now) {
+  const best = {};
+  for (const s of sessions) for (const it of s.items) for (const x of workSets(it)) best[it.ex] = Math.max(best[it.ex] || 0, e1rm(x));
+  const fat = Object.fromEntries(muscles.map(m => [m, 0])), last = {};
   for (const s of sessions) {
     const h = (now - s.end) / 36e5;
-    if (h > 120 || h < 0) continue;
-    const w = Math.exp(-h / 24);
+    if (h > 240 || h < 0) continue;
     for (const it of s.items) {
-      const n = workSets(it).length;
-      exById(it.ex).muscles.forEach((m, i) => { if (m in fat) fat[m] += n * w * (i ? 0.5 : 1); });
+      const sets = workSets(it);
+      if (!sets.length) continue;
+      const e = sets.reduce((a, x) => a + effort(x, best[it.ex]), 0);
+      exById(it.ex).muscles.forEach((m, i) => {
+        if (!(m in fat)) return;
+        fat[m] += e * Math.exp(-h / (TAU[m] || 24)) * (i ? 0.5 : 1);
+        last[m] = Math.max(last[m] || 0, s.end);
+      });
     }
   }
-  return Object.fromEntries(muscles.map(m => [m, Math.max(0, Math.round(100 - fat[m] * 12))]));
+  return { fat, last };
+}
+
+// % recovered per muscle (100 = fresh).
+export function recovery(sessions, exById, muscles, now = Date.now()) {
+  const { fat } = fatigue(sessions, exById, muscles, now);
+  return Object.fromEntries(muscles.map(m => [m, Math.max(0, Math.round(100 - fat[m] * FATIGUE_PER_PCT))]));
+}
+
+// Per muscle: last time trained and hours until it is back to READY %.
+export function recoveryInfo(sessions, exById, muscles, now = Date.now()) {
+  const { fat, last } = fatigue(sessions, exById, muscles, now), limit = (100 - READY) / FATIGUE_PER_PCT;
+  return Object.fromEntries(muscles.map(m => [m, { last: last[m] || null, readyH: fat[m] > limit ? (TAU[m] || 24) * Math.log(fat[m] / limit) : 0 }]));
+}
+
+export const GROUPS = [['Petto', ['petto']], ['Schiena', ['schiena']], ['Spalle', ['spalle']], ['Braccia', ['bicipiti', 'tricipiti']], ['Gambe', ['quadricipiti', 'femorali', 'polpacci']], ['Core e glutei', ['addome', 'glutei']]];
+
+// Work sets per muscle group for sessions ending in [from, to): primary muscle 1, secondary 0.5.
+export function groupLoad(sessions, exById, from = 0, to = Infinity) {
+  const out = GROUPS.map(([name]) => ({ name, sets: 0 }));
+  for (const s of sessions) {
+    if (s.end < from || s.end >= to) continue;
+    for (const it of s.items) {
+      const n = workSets(it).length;
+      exById(it.ex).muscles.forEach((m, i) => { const g = GROUPS.findIndex(x => x[1].includes(m)); if (g >= 0) out[g].sets += n * (i ? 0.5 : 1); });
+    }
+  }
+  return out;
 }

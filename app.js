@@ -1,13 +1,17 @@
 import { createRepCounter } from './reps.js';
 import { EXERCISES, MUSCLES, EQUIPMENT } from './data.js';
-import { e1rm, isWork, workSets, volume, weekStart, streak, weeklyVolume, prs, totals, recovery as calcRecovery } from './stats.js';
+import { e1rm, isWork, workSets, volume, weekStart, streak, weeklyVolume, prs, totals, groupLoad, recoveryInfo, recovery as calcRecovery } from './stats.js';
 import { bodySVG } from './body.js';
 import { parsePlan, matchExercise } from './plan.js';
+import { api, mergeSessions, mergeKv } from './sync.js';
 
-const KEY = 'ritmo.v1';
+// Signed-in users get their own local cache; signed-out use stays on the plain key.
+let auth = JSON.parse(localStorage.getItem('ritmo.auth') || 'null');
+const storageKey = () => (auth ? `ritmo.v1.${auth.user.email}` : 'ritmo.v1');
 const DEFAULTS = {
   settings: { goal: 'ipertrofia', level: 'intermedio', minutes: 45, equipment: [...EQUIPMENT], rest: 90, sensitivity: 1.2, weeklyGoal: 3, increment: 2.5, bodyKg: 75, apiKey: '' },
   templates: [], sessions: [], active: null, custom: [],
+  tomb: [], kvAt: {}, kvSnap: {}, // cloud sync bookkeeping
 };
 const SCHEME = { forza: { sets: 5, reps: 5 }, ipertrofia: { sets: 4, reps: 10 }, resistenza: { sets: 3, reps: 15 } };
 const LEVELS = { principiante: { sets: -1, ex: 0.8 }, intermedio: { sets: 0, ex: 1 }, avanzato: { sets: 0, ex: 1.2 }, esperto: { sets: 1, ex: 1.3 } };
@@ -24,13 +28,14 @@ let period = '7g', calMonth = new Date(new Date().getFullYear(), new Date().getM
 let tplEdit = null, importResult = null, busy = '';
 const PERIODS = [['oggi', 'Oggi'], ['7g', '7 giorni'], ['1m', '1 mese'], ['3m', '3 mesi'], ['6m', '6 mesi'], ['9m', '9 mesi'], ['1a', '1 anno'], ['tot', 'Totale']];
 
-function load(raw = localStorage.getItem(KEY)) {
+function load(raw = localStorage.getItem(storageKey())) {
   try {
     const d = JSON.parse(raw) || {};
     return { ...structuredClone(DEFAULTS), ...d, settings: { ...DEFAULTS.settings, ...d.settings } };
   } catch { return structuredClone(DEFAULTS); }
 }
-const save = () => localStorage.setItem(KEY, JSON.stringify(db));
+const persist = () => localStorage.setItem(storageKey(), JSON.stringify(db));
+const save = () => { persist(); if (auth) scheduleSync(); };
 const uid = () => Math.random().toString(36).slice(2, 10);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = s => document.querySelector(s);
@@ -179,8 +184,93 @@ function body3d(colorOf, interactive = true) {
     ${bodySVG('front', colorOf, { interactive })}${bodySVG('back', colorOf, { interactive })}</div><div class="floor"></div></div>`;
 }
 
+/* ---------- account & cloud sync ---------- */
+
+let syncTimer = 0, syncing = false, syncMsg = '', invite = '', adminData = null, newInvite = '';
+const kvOf = () => ({ templates: JSON.stringify(db.templates), custom: JSON.stringify(db.custom), settings: JSON.stringify({ ...db.settings, apiKey: undefined }) });
+const scheduleSync = () => { clearTimeout(syncTimer); syncTimer = setTimeout(sync, 2000); };
+const clock = () => new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+
+async function sync() {
+  if (!auth || syncing || !navigator.onLine) return;
+  syncing = true;
+  try {
+    const { workouts, kv } = await api('/api/data', { token: auth.token });
+    const m = mergeSessions(db.sessions, workouts, db.tomb), k = mergeKv(kvOf(), db.kvSnap, db.kvAt, kv);
+    const changed = m.sessions.length !== db.sessions.length || m.sessions.some((x, i) => x !== db.sessions[i]) || Object.keys(k.apply).length > 0;
+    db.sessions = m.sessions;
+    for (const [key, v] of Object.entries(k.apply)) {
+      const val = JSON.parse(v);
+      if (key === 'settings') db.settings = { ...DEFAULTS.settings, ...val, apiKey: db.settings.apiKey }; else db[key] = val;
+    }
+    if (m.push.length || k.push.length) await api('/api/data', { method: 'PUT', token: auth.token, body: { workouts: m.push, kv: k.push } });
+    db.kvAt = k.at; db.kvSnap = k.snap; persist();
+    syncMsg = `Sincronizzato alle ${clock()}`;
+    if (changed && !['allena', 'scheda'].includes(route())) render();
+  } catch (e) {
+    if (e.status === 401) { signOutLocal(); toast('Sessione scaduta: accedi di nuovo'); }
+    syncMsg = e.offline ? 'Offline: sincronizzo appena torna la rete' : e.message;
+  } finally { syncing = false; if (route() === 'altro') render(); }
+}
+
+function signOutLocal() {
+  auth = null; adminData = null; newInvite = '';
+  localStorage.removeItem('ritmo.auth');
+  db = load(); draft = null; render();
+}
+
+async function signIn(path, payload) {
+  try {
+    const r = await api(path, { method: 'POST', body: payload });
+    const key = `ritmo.v1.${r.user.email}`, anon = localStorage.getItem('ritmo.v1');
+    if (!localStorage.getItem(key) && anon && JSON.parse(anon).sessions?.length && confirm('Vuoi portare nel tuo account gli allenamenti già salvati su questo dispositivo?')) localStorage.setItem(key, anon);
+    auth = { token: r.token, user: r.user };
+    localStorage.setItem('ritmo.auth', JSON.stringify(auth));
+    db = load(); invite = ''; history.replaceState(null, '', location.pathname + '#altro');
+    render(); await sync(); toast(`Benvenuto, ${r.user.name}`);
+  } catch (e) { alert(e.message); }
+}
+
+async function loadAdmin() {
+  try {
+    const [i, u] = await Promise.all([api('/api/invites', { token: auth.token }), api('/api/users', { token: auth.token })]);
+    adminData = { invites: i.invites, users: u.users };
+  } catch { adminData = { invites: [], users: [] }; }
+  if (route() === 'altro') render();
+}
+
+const inviteLink = code => `${location.origin}${location.pathname}#invito=${code}`;
+const field = id => $(`#${id}`)?.value.trim() || '';
+
+function accountCard() {
+  if (auth) {
+    const a = adminData;
+    return `<section class="card" style="--i:0"><h2>Account</h2>
+      <p><b>${esc(auth.user.name)}</b><br><span class="muted">${esc(auth.user.email)}${auth.user.admin ? ' · amministratore' : ''}</span></p>
+      <p class="muted" role="status">${esc(syncMsg || 'I tuoi dati sono salvati nel cloud.')}</p>
+      <div class="row"><button class="btn" data-act="sync-now">Sincronizza ora</button><button class="btn" data-act="sign-out">Esci</button></div>
+      ${auth.user.admin ? `<h3>Inviti</h3>
+        <label>Nome dell'invitato (facoltativo)<input id="inv-label" maxlength="40" placeholder="Es. Marco"></label>
+        <button class="btn primary" data-act="invite-new">Crea link di invito</button>
+        ${newInvite ? `<div class="invite-box"><p class="muted">Mandalo alla persona: vale 7 giorni e una sola registrazione.</p><input readonly value="${esc(newInvite)}" aria-label="Link di invito"><button class="btn sm" data-act="invite-copy">Copia link</button></div>` : ''}
+        ${a ? `${a.invites.length ? `<ul class="plain">${a.invites.map(i => `<li class="lib"><span><b>${esc(i.label || 'Invito')}</b><span class="muted"> · ${i.used ? 'usato' : new Date(i.expires) < Date.now() ? 'scaduto' : 'in attesa'}</span></span>${i.used ? '' : `<button class="icon" data-act="invite-rm" data-id="${esc(i.id)}" aria-label="Annulla invito">✕</button>`}</li>`).join('')}</ul>` : ''}
+        <h3>Utenti</h3><ul class="plain">${a.users.map(u => `<li class="lib"><span><b>${esc(u.name)}</b><span class="muted"> · ${esc(u.email)}</span></span><button class="btn sm" data-act="user-reset" data-email="${esc(u.email)}">Nuova password</button></li>`).join('')}</ul>` : '<p class="muted">Carico…</p>'}` : ''}
+    </section>`;
+  }
+  const reg = !!invite;
+  return `<section class="card" style="--i:0"><h2>${reg ? 'Crea il tuo account' : 'Accedi'}</h2>
+    <p class="muted">${reg ? 'Hai ricevuto un invito: scegli nome, email e password (almeno 8 caratteri).' : 'Con un account i tuoi dati si sincronizzano tra i dispositivi. La registrazione è solo su invito.'}</p>
+    ${reg ? '<label>Nome<input id="acc-name" autocomplete="name" maxlength="40"></label>' : ''}
+    <label>Email<input id="acc-email" type="email" autocomplete="email"></label>
+    <label>Password<input id="acc-pass" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}"></label>
+    <button class="btn primary" data-act="${reg ? 'register' : 'login'}">${reg ? 'Crea account' : 'Accedi'}</button>
+    ${reg ? '<button class="btn" data-act="invite-cancel">Ho già un account</button>' : ''}
+  </section>`;
+}
+
 const dayKey = t => new Date(t).setHours(0, 0, 0, 0);
 const toLocalInput = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+const ago = t => { const h = (Date.now() - t) / 36e5; return h < 1 ? 'meno di un\'ora fa' : h < 24 ? `${Math.round(h)} ore fa` : `${Math.round(h / 24)} giorni fa`; };
 const fmtDur = m => (m >= 60 ? `${Math.floor(m / 60)} h ${Math.round(m % 60)} min` : `${Math.round(m)} min`);
 const isTimed = id => exById(id).mode === 'time';
 
@@ -437,6 +527,20 @@ function viewAllena() {
   <button class="btn danger" data-act="discard">Annulla allenamento</button>`;
 }
 
+// Hexagon radar: one axis per muscle group, scaled to the busiest group.
+function radar(data) {
+  const R = 78, C = 110, n = data.length, max = Math.max(1, ...data.map(d => d.sets));
+  const pt = (i, r) => [C + r * Math.sin(2 * Math.PI * i / n), C - r * Math.cos(2 * Math.PI * i / n)].map(v => v.toFixed(1)).join(',');
+  const ring = f => data.map((_, i) => pt(i, R * f)).join(' ');
+  return `<svg class="radar" viewBox="0 0 220 220" role="img" aria-label="Serie per gruppo muscolare: ${data.map(d => `${d.name} ${Math.round(d.sets)}`).join(', ')}">
+    ${[.25, .5, .75, 1].map(f => `<polygon points="${ring(f)}" class="grid"/>`).join('')}
+    ${data.map((_, i) => `<line x1="${C}" y1="${C}" x2="${pt(i, R).split(',')[0]}" y2="${pt(i, R).split(',')[1]}" class="grid"/>`).join('')}
+    <polygon points="${data.map((d, i) => pt(i, R * d.sets / max)).join(' ')}" class="area"/>
+    ${data.map((d, i) => { const [x, y] = pt(i, R * d.sets / max).split(','); return `<circle cx="${x}" cy="${y}" r="3.5" class="dot"/>`; }).join('')}
+    ${data.map((d, i) => { const [x, y] = pt(i, R + 20).split(','); return `<text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${d.name}</text>`; }).join('')}
+  </svg>`;
+}
+
 function viewStorico() {
   const used = [...new Set(db.sessions.flatMap(s => s.items.filter(i => workSets(i).length).map(i => i.ex)))];
   if (!used.includes(progEx)) progEx = used[0];
@@ -446,6 +550,7 @@ function viewStorico() {
   const perMuscle = MUSCLES.map(m => ({ m, n: thisWeek().reduce((a, s) => a + s.items.filter(it => exById(it.ex).muscles[0] === m).reduce((b, it) => b + workSets(it).length, 0), 0) }));
   const maxM = Math.max(1, ...perMuscle.map(x => x.n));
   const best = used.map(id => ({ id, v: Math.max(0, ...db.sessions.flatMap(s => s.items.filter(x => x.ex === id).flatMap(workSets)).map(e1rm)) })).filter(x => x.v > 0).sort((a, b) => b.v - a.v);
+  const radarData = groupLoad(db.sessions, exById, periodFrom(period));
   const ach = achievements();
   return `
   <div class="tiles" style="--i:0">
@@ -455,6 +560,10 @@ function viewStorico() {
     <div class="tile"><b data-count="${streak(db.sessions, db.settings.weeklyGoal)}">0</b><span>settimane di fila</span></div>
   </div>
   <section class="card" style="--i:1"><h2>Volume settimanale</h2>${bars(wv, { label: 'Volume per settimana, ultime 8 settimane' })}</section>
+  <section class="card" style="--i:2"><h2>Equilibrio muscolare</h2>
+    <div class="chips periods" role="group" aria-label="Periodo">${PERIODS.map(([k, l]) => `<button class="chip ${k === period ? 'on' : ''}" data-act="period" data-k="${k}" aria-pressed="${k === period}">${l}</button>`).join('')}</div>
+    ${radarData.some(d => d.sets) ? radar(radarData) : '<p class="muted">Nessun allenamento in questo periodo.</p>'}
+    <p class="muted">Serie svolte per gruppo (i muscoli secondari valgono metà). Più l'area è ampia in un angolo, più quel gruppo è stato allenato.</p></section>
   <section class="card" style="--i:2"><h2>Serie per muscolo · questa settimana</h2>
     ${perMuscle.map(x => `<div class="rec-row"><span>${x.m}</span><div class="bar"><i class="grow-x" style="width:${(x.n / maxM) * 100}%"></i></div><b>${x.n}</b></div>`).join('')}</section>
   <section class="card" style="--i:3"><h2>Andamento esercizio</h2>
@@ -487,7 +596,8 @@ function viewEsercizi() {
 
 function viewAltro() {
   const st = db.settings;
-  return `<section class="card" style="--i:0"><h2>Impostazioni</h2>
+  if (auth?.user.admin && !adminData) loadAdmin();
+  return `${accountCard()}<section class="card" style="--i:0"><h2>Impostazioni</h2>
     <div class="grid2">
       <label>Recupero tra le serie (s)<input type="number" min="0" step="5" data-setting="rest" value="${st.rest}"></label>
       <label>Obiettivo settimanale<input type="number" min="1" max="14" data-setting="weeklyGoal" value="${st.weeklyGoal}"></label>
@@ -690,10 +800,10 @@ const ACTIONS = {
   flip: () => { side = side === 'front' ? 'back' : 'front'; $('#body3d .flip').style.setProperty('--ry', `${side === 'front' ? 0 : 180}deg`); updateFlipBtn(); },
   muscle: b => {
     if ($('#body3d')?.dataset.dragged) return;
-    const m = b.dataset.m, p = recovery()[m];
+    const m = b.dataset.m, p = recovery()[m], info = recoveryInfo(db.sessions, exById, MUSCLES)[m];
     document.querySelectorAll('.mu.sel').forEach(x => x.classList.remove('sel'));
     document.querySelectorAll(`.mu[data-m="${m}"]`).forEach(x => x.classList.add('sel'));
-    $('#muscle-info').innerHTML = `<b style="color:${tint(p)}">${m} · ${p}%</b> · ${state(p)[0]}`;
+    $('#muscle-info').innerHTML = `<b style="color:${tint(p)}">${m} · ${p}%</b> · ${state(p)[0]}<br><span class="muted">${info.last ? `Ultimo allenamento: ${ago(info.last)}. ` : 'Mai allenato. '}${info.readyH > 0 ? `Pronto tra circa ${fmtDur(info.readyH * 60)}.` : 'Pronto da allenare.'}</span>`;
   },
   'add-set': b => addSet(+b.dataset.i),
   'rm-set': b => { db.active.items[+b.dataset.i].sets.splice(+b.dataset.j, 1); save(); render(); },
@@ -745,6 +855,22 @@ const ACTIONS = {
     t.items = toTpl(s.items); save(); toast('Modello aggiornato'); $('#sum-dlg').close(); render();
   },
   'close-sum': () => $('#sum-dlg').close(),
+  login: () => signIn('/api/login', { email: field('acc-email'), password: $('#acc-pass').value }),
+  register: () => signIn('/api/register', { code: invite, name: field('acc-name'), email: field('acc-email'), password: $('#acc-pass').value }),
+  'invite-cancel': () => { invite = ''; render(); },
+  'sign-out': async () => { try { await api('/api/logout', { method: 'POST', token: auth.token }); } catch { /* offline: token expires on its own */ } signOutLocal(); },
+  'sync-now': () => { syncMsg = 'Sincronizzo…'; render(); sync(); },
+  'invite-new': async () => {
+    try { const r = await api('/api/invites', { method: 'POST', token: auth.token, body: { label: field('inv-label') } }); newInvite = inviteLink(r.code); await loadAdmin(); }
+    catch (e) { alert(e.message); }
+  },
+  'invite-copy': async () => { try { await navigator.clipboard.writeText(newInvite); toast('Link copiato'); } catch { $('.invite-box input').select(); toast('Selezionato: copialo a mano'); } },
+  'invite-rm': async b => { try { await api(`/api/invites/${b.dataset.id}`, { method: 'DELETE', token: auth.token }); await loadAdmin(); } catch (e) { alert(e.message); } },
+  'user-reset': async b => {
+    const pw = prompt(`Nuova password per ${b.dataset.email} (almeno 8 caratteri)`);
+    if (!pw) return;
+    try { await api('/api/reset', { method: 'POST', token: auth.token, body: { email: b.dataset.email, password: pw } }); toast('Password cambiata'); } catch (e) { alert(e.message); }
+  },
   'cal-prev': () => { const d = new Date(calMonth); calMonth = new Date(d.getFullYear(), d.getMonth() - 1, 1).getTime(); render(); },
   'cal-next': () => { const d = new Date(calMonth); calMonth = new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime(); render(); },
   'cal-day': b => { calSel = +b.dataset.k === calSel ? null : +b.dataset.k; render(); },
@@ -788,7 +914,7 @@ const ACTIONS = {
   'plan-save-all': () => { importResult.forEach(p => db.templates.push(planToTemplate(p))); importResult = null; save(); render(); toast('Schede salvate'); },
   'plan-edit': b => { tplEdit = planToTemplate(importResult[+b.dataset.i]); save(); go('scheda'); },
   discard: () => { if (confirm('Annullare l\'allenamento? Le serie registrate andranno perse.')) { db.active = null; restEnd = 0; save(); render(); } },
-  'rm-session': b => { if (confirm('Eliminare questo allenamento dallo storico?')) { db.sessions = db.sessions.filter(s => s.id !== b.dataset.id); save(); render(); } },
+  'rm-session': b => { if (confirm('Eliminare questo allenamento dallo storico?')) { db.sessions = db.sessions.filter(s => s.id !== b.dataset.id); db.tomb.push({ id: b.dataset.id, at: Date.now() }); save(); render(); } },
   'rm-custom': b => { db.custom = db.custom.filter(e => e.id !== b.dataset.id); save(); render(); },
   export: () => download(JSON.stringify(db, null, 2), 'json', 'application/json'),
   'export-csv': () => {
@@ -798,7 +924,7 @@ const ACTIONS = {
       rows.push([new Date(s.end).toISOString(), s.name, exById(it.ex).name, j + 1, x.type || 'normale', x.kg, x.reps, x.rpe, x.auto ? 'si' : 'no']));
     download(rows.map(r => r.map(q).join(',')).join('\n'), 'csv', 'text/csv');
   },
-  reset: () => { if (confirm('Cancellare tutti i dati? Non si può annullare.')) { db = structuredClone(DEFAULTS); draft = null; save(); render(); } },
+  reset: () => { if (confirm('Cancellare tutti i dati? Non si può annullare.')) { const tomb = [...db.tomb, ...db.sessions.map(s => ({ id: s.id, at: Date.now() }))]; db = { ...structuredClone(DEFAULTS), tomb }; draft = null; save(); render(); } },
 };
 
 function download(text, ext, type) {
@@ -862,7 +988,15 @@ document.addEventListener('submit', e => {
 
 $('#sensor-dlg').addEventListener('close', sensorStop);
 $('#pick-m').innerHTML = `<option value="">Tutti</option>${MUSCLES.map(m => `<option>${m}</option>`).join('')}`;
-addEventListener('hashchange', () => (document.startViewTransition && !reduced ? document.startViewTransition(render) : render()));
+const takeInvite = () => {
+  const m = location.hash.match(/^#invito=([0-9a-f]+)$/i);
+  if (m) { invite = m[1]; history.replaceState(null, '', location.pathname + '#altro'); }
+};
+takeInvite();
+addEventListener('hashchange', () => { takeInvite(); document.startViewTransition && !reduced ? document.startViewTransition(render) : render(); });
 render();
+if (auth) sync();
+addEventListener('online', sync);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js');

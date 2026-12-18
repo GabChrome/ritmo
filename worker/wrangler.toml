@@ -1,0 +1,8 @@
+name = "ritmo-api"
+main = "index.js"
+compatibility_date = "2026-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ritmo"
+database_id = "13e5efa4-7360-437a-816b-1a6b69fe08a6"

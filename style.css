@@ -267,3 +267,17 @@ textarea:focus { border-color: var(--accent); }
 .busy { display: flex; align-items: center; gap: 12px; font-weight: 600; }
 .spinner { width: 22px; height: 22px; border-radius: 50%; border: 3px solid rgba(198,244,50,.2); border-top-color: var(--accent); animation: spin .8s linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* radar */
+.radar { width: 100%; max-width: 340px; display: block; margin: 8px auto; overflow: visible; }
+.radar .grid { fill: none; stroke: var(--line-2); stroke-width: 1; }
+.radar .area { fill: rgba(198,244,50,.22); stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; transform-origin: 110px 110px; animation: radar-in .9s var(--ease) both; }
+.radar .dot { fill: var(--accent); }
+.radar text { fill: var(--muted); font-size: 10.5px; font-weight: 650; }
+@keyframes radar-in { from { transform: scale(.05); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .radar .area { animation: none; } }
+
+/* account */
+.invite-box { display: grid; gap: 8px; margin: 10px 0; padding: 12px; border: 1px dashed var(--line-2); border-radius: 14px; }
+.invite-box input { width: 100%; }
+h3 { margin: 18px 0 6px; }
