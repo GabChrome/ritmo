@@ -1,6 +1,6 @@
 import { createRepCounter } from './reps.js';
 import { EXERCISES, MUSCLES, EQUIPMENT } from './data.js';
-import { e1rm, isWork, workSets, volume, weekStart, streak, weeklyVolume, prs, totals, groupLoad, recoveryInfo, recovery as calcRecovery } from './stats.js';
+import { GROUPS, e1rm, isWork, workSets, volume, weekStart, streak, weeklyVolume, prs, totals, groupLoad, recoveryInfo, recovery as calcRecovery } from './stats.js';
 import { bodySVG } from './body.js';
 import { parsePlan, matchExercise } from './plan.js';
 import { api, mergeSessions, mergeKv } from './sync.js';
@@ -9,8 +9,8 @@ import { api, mergeSessions, mergeKv } from './sync.js';
 let auth = JSON.parse(localStorage.getItem('ritmo.auth') || 'null');
 const storageKey = () => (auth ? `ritmo.v1.${auth.user.email}` : 'ritmo.v1');
 const DEFAULTS = {
-  settings: { goal: 'ipertrofia', level: 'intermedio', minutes: 45, equipment: [...EQUIPMENT], rest: 90, sensitivity: 1.2, weeklyGoal: 3, increment: 2.5, bodyKg: 75, heightCm: 0, apiKey: '' },
-  templates: [], sessions: [], active: null, custom: [],
+  settings: { goal: 'ipertrofia', level: 'intermedio', minutes: 45, equipment: [...EQUIPMENT], rest: 90, sensitivity: 1.2, weeklyGoal: 3, increment: 2.5, bodyKg: 75, heightCm: 0, theme: 'auto', apiKey: '' },
+  templates: [], sessions: [], active: null, custom: [], weights: [],
   tomb: [], kvAt: {}, kvSnap: {}, // cloud sync bookkeeping
 };
 const SCHEME = { forza: { sets: 5, reps: 5 }, ipertrofia: { sets: 4, reps: 10 }, resistenza: { sets: 3, reps: 15 } };
@@ -20,6 +20,8 @@ const RPE = ['', 6, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 let db = load();
+const applyTheme = () => { const t = db.settings.theme; if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.dataset.theme = t; };
+applyTheme();
 let draft = null, progEx = null, side = 'front';
 let picker = null;                       // { swap: index } | null
 let sensor = { idx: -1, counter: null, onMotion: null, timer: 0, mode: 'reps', secs: 0 };
@@ -45,7 +47,7 @@ const fmtDate = t => new Date(t).toLocaleDateString('it-IT', { weekday: 'short',
 const fmtNum = n => Math.round(n).toLocaleString('it-IT');
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const relDay = t => { const d = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5); return d <= 0 ? 'oggi' : d === 1 ? 'ieri' : `${d} giorni fa`; };
-const route = () => (VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : 'oggi');
+const route = () => { const r = location.hash.slice(1); return !VIEWS[r] || (r === 'allena' && !db.active) ? 'oggi' : r; };
 const recovery = () => calcRecovery(db.sessions, exById, MUSCLES);
 const state = p => (p >= 80 ? ['Recuperato', 'ok'] : p >= 50 ? ['Moderatamente affaticato', 'warn'] : ['Molto affaticato', 'bad']);
 const tint = p => `var(--${state(p)[1]})`;
@@ -187,7 +189,7 @@ function body3d(colorOf, interactive = true) {
 /* ---------- account & cloud sync ---------- */
 
 let syncTimer = 0, syncing = false, syncMsg = '', invite = '', adminData = null, newInvite = '';
-const kvOf = () => ({ templates: JSON.stringify(db.templates), custom: JSON.stringify(db.custom), settings: JSON.stringify({ ...db.settings, apiKey: undefined }) });
+const kvOf = () => ({ templates: JSON.stringify(db.templates), custom: JSON.stringify(db.custom), settings: JSON.stringify({ ...db.settings, apiKey: undefined }), weights: JSON.stringify(db.weights) });
 const scheduleSync = () => { clearTimeout(syncTimer); syncTimer = setTimeout(sync, 2000); };
 const clock = () => new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
 
@@ -275,6 +277,7 @@ const ICONS = {
   spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>',
   trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H4a3 3 0 0 0 4 4M16 6h4a3 3 0 0 1-4 4M12 13v4M8 20h8M10 17h4"/>',
   star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
+  share: '<path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"/>', timer: '<circle cx="12" cy="13" r="7"/><path d="M12 9v4l2.5 1.5M9.5 3h5"/>',
   left: '<path d="M15 5l-7 7 7 7"/>', right: '<path d="M9 5l7 7-7 7"/>',
 };
 const ic = (n, fill) => `<svg class="ic${fill ? ' fill' : ''}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
@@ -362,8 +365,8 @@ function planPreview() {
 
 function viewSchede() {
   const rec = recovery(), hasKey = !!db.settings.apiKey;
-  return `<section class="card" style="--i:0"><div class="ex-head"><h2>Le mie schede</h2><button class="btn primary sm" data-act="new-tpl">${ic('plus')} Nuova</button></div>
-    ${db.templates.length ? db.templates.map(t => `${tplRow(t, tplRecovery(t, rec))}<div class="mini"><button data-act="edit-tpl" data-id="${t.id}">${ic('edit')} Modifica</button><button data-act="dup-tpl" data-id="${t.id}">${ic('copy')} Duplica</button><button data-act="rm-tpl" data-id="${t.id}">Elimina</button></div>`).join('')
+  return `${incoming ? `<section class="card" style="--i:0"><h2>Scheda condivisa: ${esc(incoming.name)}</h2><p class="muted">${incoming.items.map(i => esc(exById(i.ex)?.name || i.ex)).join(' · ')}</p><div class="row"><button class="btn primary" data-act="incoming-save">Aggiungi alle mie schede</button><button class="btn" data-act="incoming-no">Ignora</button></div></section>` : ''}<section class="card" style="--i:0"><div class="ex-head"><h2>Le mie schede</h2><button class="btn primary sm" data-act="new-tpl">${ic('plus')} Nuova</button></div>
+    ${db.templates.length ? db.templates.map(t => `${tplRow(t, tplRecovery(t, rec))}<div class="mini"><button data-act="edit-tpl" data-id="${t.id}">${ic('edit')} Modifica</button><button data-act="dup-tpl" data-id="${t.id}">${ic('copy')} Duplica</button><button data-act="share-tpl" data-id="${t.id}">${ic('share')} Condividi</button><button data-act="rm-tpl" data-id="${t.id}">Elimina</button></div>`).join('')
       : '<p class="muted">Crea la tua prima scheda, generala con l\'AI o importala da un PDF.</p>'}</section>
   <section class="card ai-card" style="--i:1"><h2>${ic('spark')} Crea con l'AI</h2>
     <label for="ai-prompt">Descrivi obiettivo, giorni, attrezzatura e preferenze</label>
@@ -439,6 +442,36 @@ async function runBusy(label, fn) {
 
 /* ---------- views ---------- */
 
+const DOW = ['D', 'L', 'M', 'M', 'G', 'V', 'S'];
+const DOW_FULL = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
+// Training weekdays: your habit over the last 8 weeks, topped up with evenly spread days up to the weekly goal.
+function planDays() {
+  const goal = Math.min(7, db.settings.weeklyGoal), cnt = Array(7).fill(0), since = Date.now() - 56 * 864e5;
+  for (const s of db.sessions) if (s.end >= since) cnt[new Date(s.end).getDay()]++;
+  const days = cnt.map((n, d) => [n, d]).filter(x => x[0] > 1).sort((a, b) => b[0] - a[0]).slice(0, goal).map(x => x[1]);
+  for (const d of [1, 3, 5, 0, 2, 4, 6]) if (days.length < goal && !days.includes(d) && !days.some(x => Math.abs(x - d) === 1)) days.push(d);
+  for (const d of [1, 3, 5, 0, 2, 4, 6]) if (days.length < goal && !days.includes(d)) days.push(d);
+  return days;
+}
+function adviceCard(rec, tpls) {
+  const days = planDays(), today = new Date().getDay(), trainedToday = db.sessions.some(s => new Date(s.end).toDateString() === new Date().toDateString());
+  const info = recoveryInfo(db.sessions, exById, MUSCLES);
+  const ready = GROUPS.filter(([, ms]) => ms.every(m => info[m].readyH <= 0)).map(g => g[0]);
+  const best = tpls.find(x => x.r >= 85);
+  const soon = Math.min(...MUSCLES.map(m => info[m].readyH).filter(h => h > 0), Infinity);
+  const isPlanDay = days.includes(today);
+  const title = trainedToday ? 'Allenamento di oggi fatto' : best ? `Oggi conviene: ${esc(best.t.name)}` : ready.length ? `Oggi conviene: ${ready.slice(0, 3).join(', ')}` : 'Oggi meglio riposare';
+  const sub = trainedToday ? 'Ottimo lavoro. Il recupero è già in corso.'
+    : best ? `I muscoli coinvolti sono recuperati al ${best.r}%.`
+    : ready.length ? (ready.length === GROUPS.length ? 'Sei recuperato dappertutto: scegli quello che preferisci.' : 'Questi gruppi sono recuperati e pronti.')
+    : `Tutti i muscoli sono ancora in recupero. Il prossimo gruppo è pronto tra circa ${fmtDur(soon * 60)}.`;
+  return `<section class="card advice" style="--i:1"><div class="ex-head"><h2>${title}</h2>${isPlanDay && !trainedToday ? '<span class="tag">giorno in programma</span>' : ''}</div>
+    <p class="muted">${sub}</p>
+    <div class="week" role="img" aria-label="Giorni consigliati: ${[1, 2, 3, 4, 5, 6, 0].filter(d => days.includes(d)).map(d => DOW_FULL[d]).join(', ')}">${[1, 2, 3, 4, 5, 6, 0].map(d => `<span class="${days.includes(d) ? 'plan' : ''} ${d === today ? 'today' : ''}">${DOW[d]}</span>`).join('')}</div>
+    <p class="muted">Giorni consigliati in base alle tue abitudini e all'obiettivo di ${db.settings.weeklyGoal} a settimana.</p>
+    ${best && !trainedToday ? `<button class="btn primary glow" data-act="start-tpl" data-id="${best.t.id}">Inizia ${esc(best.t.name)}</button>` : ''}</section>`;
+}
+
 function viewOggi() {
   const rec = recovery(), st = db.settings;
   const avg = Math.round(MUSCLES.reduce((a, m) => a + rec[m], 0) / MUSCLES.length);
@@ -458,7 +491,8 @@ function viewOggi() {
       <p id="muscle-info" class="muted" aria-live="polite">Tocca un muscolo o trascina per ruotare</p></div>
     <div class="legend"><span><i style="background:var(--ok)"></i>Recuperato</span><span><i style="background:var(--warn)"></i>Moderato</span><span><i style="background:var(--bad)"></i>Affaticato</span></div>
   </section>
-  <section class="card" style="--i:1"><h2>Allenamento su misura</h2>
+  ${adviceCard(rec, tpls)}
+  <section class="card" style="--i:2"><h2>Allenamento su misura</h2>
     <div class="grid2">
       <label>Obiettivo<select data-setting="goal">${Object.keys(SCHEME).map(g => `<option ${g === st.goal ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
       <label>Livello<select data-setting="level">${Object.keys(LEVELS).map(g => `<option ${g === st.level ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
@@ -470,7 +504,7 @@ function viewOggi() {
     ${draft ? viewDraft() : ''}
   </section>
   ${auth ? '' : '<a class="card nudge" href="#altro"><b>Accedi per sincronizzare</b><span class="muted">Salva i dati nel cloud e usali su ogni dispositivo. Se usi l\'app dalla Home dell\'iPhone, accedi anche lì: è separata da Safari.</span></a>'}
-  ${tpls.length ? `<section class="card" style="--i:2"><h2>I tuoi modelli</h2>${tpls.slice(0, 4).map(({ t, r }) => tplRow(t, r)).join('')}<a class="link" href="#schede">Tutte le schede →</a></section>` : ''}
+  ${tpls.length ? `<section class="card" style="--i:3"><h2>Le tue schede</h2>${tpls.slice(0, 4).map(({ t, r }) => tplRow(t, r)).join('')}<a class="link" href="#schede">Tutte le schede →</a></section>` : ''}
   <button class="btn" data-act="start-empty" style="--i:3">Allenamento libero</button>`;
 }
 
@@ -533,7 +567,8 @@ function viewAllena() {
   return `${head}
   <div class="live"><div><b>${sets}</b><span>serie</span></div><div><b>${fmtNum(volume(a))}</b><span>kg volume</span></div><div><b>${a.items.length}</b><span>esercizi</span></div></div>
   ${html}
-  <button class="btn" data-act="pick">+ Aggiungi esercizio</button>
+  <button class="btn" data-act="pick">${ic('plus')} Aggiungi esercizio</button>
+  <div class="timer-row"><span class="muted">${ic('timer')} Timer</span>${[30, 60, 90, 120, 180].map(n => `<button class="chip" data-act="timer" data-s="${n}">${n < 60 ? n + ' s' : n / 60 + ' min'}</button>`).join('')}</div>
   <div class="row"><button class="btn primary glow" data-act="finish">Termina e salva</button><button class="btn" data-act="save-active">Salva come modello</button></div>
   <button class="btn danger" data-act="discard">Annulla allenamento</button>`;
 }
@@ -552,6 +587,26 @@ function radar(data) {
     ${data.map((d, i) => { const [x, y] = pt(i, R * d.sets / max).split(','); return `<circle cx="${x}" cy="${y}" r="3.5" class="dot"/>`; }).join('')}
     ${data.map((d, i) => { const [x, y] = pt(i, R + 20).split(','); return `<text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${d.name}</text>`; }).join('')}
   </svg>`;
+}
+
+const todayKey = () => new Date().toISOString().slice(0, 10);
+function logWeight(kg) {
+  if (!(kg > 0)) return;
+  const d = todayKey(), w = db.weights.find(x => x.d === d);
+  if (w) w.kg = kg; else db.weights.push({ d, kg });
+  db.weights.sort((a, b) => a.d.localeCompare(b.d));
+}
+function weightChart() {
+  const w = db.weights.slice(-60);
+  if (w.length < 2) return '<p class="muted">Registra il peso in due giorni diversi per vedere il grafico.</p>';
+  const W = 320, H = 130, pad = 22, lo = Math.min(...w.map(x => x.kg)) - 1, hi = Math.max(...w.map(x => x.kg)) + 1;
+  const x = i => pad + (i * (W - 2 * pad)) / (w.length - 1), y = kg => H - pad - ((kg - lo) / (hi - lo)) * (H - 2 * pad);
+  const pts = w.map((p, i) => `${x(i).toFixed(1)},${y(p.kg).toFixed(1)}`).join(' ');
+  const diff = w.at(-1).kg - w[0].kg;
+  return `<svg class="wchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Peso da ${w[0].kg} a ${w.at(-1).kg} chili">
+    <polyline points="${pts}" class="wline"/>${w.map((p, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(p.kg).toFixed(1)}" r="${i === w.length - 1 ? 4 : 2.2}" class="wdot"><title>${p.d}: ${p.kg} kg</title></circle>`).join('')}
+    <text x="${pad}" y="12" class="wlbl">${hi.toFixed(1)}</text><text x="${pad}" y="${H - 6}" class="wlbl">${lo.toFixed(1)}</text></svg>
+    <p class="muted">Da ${w[0].kg} a <b>${w.at(-1).kg} kg</b> (${diff > 0 ? '+' : ''}${diff.toFixed(1)} kg) dal ${new Date(w[0].d).toLocaleDateString('it-IT')}.</p>`;
 }
 
 function viewStorico() {
@@ -583,6 +638,9 @@ function viewStorico() {
     ${used.length ? `<select data-act-change="prog" aria-label="Esercizio">${used.map(id => `<option value="${esc(id)}" ${id === progEx ? 'selected' : ''}>${esc(exById(id).name)}</option>`).join('')}</select>${lineChart(progEx)}`
       : '<p class="muted">Completa un allenamento per vedere i progressi.</p>'}</section>
   ${best.length ? `<section class="card" style="--i:4"><h2>Record personali</h2><ul class="plain">${best.slice(0, 8).map(b => `<li class="lib"><span><b>${esc(exById(b.id).name)}</b></span><span class="pr">${b.v.toFixed(1)} kg</span></li>`).join('')}</ul></section>` : ''}
+  <section class="card"><div class="ex-head"><h2>Peso corporeo</h2><span class="pill">${db.weights.at(-1)?.kg ?? db.settings.bodyKg} kg</span></div>
+    <div class="row"><input type="number" id="w-in" min="30" max="250" step="0.1" placeholder="Peso di oggi (kg)" aria-label="Peso di oggi"><button class="btn primary sm" data-act="log-weight">Registra</button></div>
+    ${weightChart()}</section>
   <section class="card" style="--i:5"><h2>Traguardi <span class="muted">${ach.filter(a => a[2]).length}/${ach.length}</span></h2>
     <div class="badges">${ach.map(([t, d, ok]) => `<div class="badge ${ok ? 'won' : ''}"><div class="medal">${ic('star', ok)}</div><b>${t}</b><span>${d}</span></div>`).join('')}</div></section>
   <a class="btn" href="#diario">Storico completo nel Diario →</a>`;
@@ -626,6 +684,7 @@ function viewAltro() {
     <div class="grid2">
       <label>Recupero tra le serie (s)<input type="number" min="0" step="5" data-setting="rest" value="${st.rest}"></label>
       <label>Obiettivo settimanale<input type="number" min="1" max="14" data-setting="weeklyGoal" value="${st.weeklyGoal}"></label>
+      <label>Tema<select data-setting="theme">${[['auto', 'Come il telefono'], ['dark', 'Scuro'], ['light', 'Chiaro']].map(([v, l]) => `<option value="${v}" ${v === st.theme ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label>Incremento carico (kg)<input type="number" min="0.5" step="0.5" data-setting="increment" value="${st.increment}"></label>
     </div>
     <label>Sensibilità del sensore: <output id="sens-out">${st.sensitivity}</output>
@@ -634,8 +693,11 @@ function viewAltro() {
   <section class="card" style="--i:1"><h2>Intelligenza artificiale</h2>
     <label>Chiave API di Claude<input type="password" autocomplete="off" spellcheck="false" data-setting="apiKey" value="${esc(st.apiKey)}" placeholder="sk-ant-…"></label>
     <p class="muted">Serve per creare schede con l'AI e leggere PDF complessi. La chiave resta solo su questo dispositivo e viene inviata soltanto ad Anthropic. Ogni scheda costa pochi centesimi, addebitati sul tuo account della Claude Console (console.anthropic.com).</p></section>
+  <section class="card" style="--i:2"><h2>Backup</h2>
+    <p class="muted">${auth ? 'Allenamenti, schede e peso sono copiati nel cloud a ogni sincronizzazione. ' : 'Accedi per avere anche una copia nel cloud. '}Su questo dispositivo tengo in automatico una copia al giorno, per gli ultimi giorni.</p>
+    ${backups().length ? `<ul class="plain">${backups().map((b, i) => `<li class="lib"><span><b>${new Date(b.at).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</b><span class="muted"> · ${b.n} allenamenti</span></span><button class="btn sm" data-act="restore" data-i="${i}">Ripristina</button></li>`).join('')}</ul>` : '<p class="muted">Nessuna copia ancora: la prima arriva al prossimo avvio.</p>'}</section>
   <section class="card" style="--i:2"><h2>Dati</h2>
-    <p class="muted">I dati restano su questo dispositivo. Esporta e importa il file per spostarli tra iPhone e PC.</p>
+    <p class="muted">Esporta e importa il file per spostare i dati a mano tra dispositivi.</p>
     <div class="row"><button class="btn" data-act="export">Esporta backup</button><button class="btn" data-act="export-csv">Esporta CSV</button>
     <label class="btn">Importa backup<input type="file" accept="application/json" id="import" hidden></label></div>
     <button class="btn danger" data-act="reset">Cancella tutti i dati</button></section>`;
@@ -649,8 +711,14 @@ function render() {
   $('#main').classList.toggle('enter', r !== lastRoute);
   lastRoute = r;
   document.querySelectorAll('nav a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === '#' + r ? 'page' : 'false'));
-  $('#nav-dot').hidden = !db.active;
+  liveBar();
   countUp(); bindBody(); tick();
+}
+
+function liveBar() {
+  const b = $('#live-bar');
+  b.hidden = !db.active || route() === 'allena';
+  if (db.active) $('#live-name').textContent = db.active.past ? 'Allenamento passato' : db.active.name;
 }
 
 function go(r) {
@@ -727,8 +795,8 @@ function tick() {
     $('#rest-time').textContent = mmss(Math.ceil(left));
     bar.style.setProperty('--k', Math.max(0, left / restTotal));
   }
-  const el = $('#elapsed');
-  if (el && db.active) el.textContent = mmss((Date.now() - db.active.start) / 1000);
+  const el = $('#elapsed'), lt = $('#live-time');
+  if (db.active) { const t = mmss((Date.now() - db.active.start) / 1000); if (el) el.textContent = t; if (lt) lt.textContent = db.active.past ? '' : t; }
 }
 setInterval(tick, 250);
 
@@ -874,6 +942,7 @@ const ACTIONS = {
     if (n > 0) addSet(sensor.idx, n, sensor.mode !== 'time', $('#sensor-kg').value);
   },
   'sensor-cancel': () => { sensorStop(); $('#sensor-dlg').close(); },
+  timer: b => { restTotal = +b.dataset.s; restEnd = Date.now() + restTotal * 1000; tick(); },
   'rest-skip': () => { restEnd = 0; tick(); },
   'rest-add': () => { restEnd += 15000; restTotal += 15; tick(); },
   finish,
@@ -952,7 +1021,59 @@ const ACTIONS = {
       rows.push([new Date(s.end).toISOString(), s.name, exById(it.ex).name, j + 1, x.type || 'normale', x.kg, x.reps, x.rpe, x.auto ? 'si' : 'no']));
     download(rows.map(r => r.map(q).join(',')).join('\n'), 'csv', 'text/csv');
   },
+  'log-weight': () => {
+    const v = +$('#w-in').value;
+    if (!(v >= 30 && v <= 250)) return toast('Inserisci un peso tra 30 e 250 kg');
+    logWeight(v); db.settings.bodyKg = v; save(); render(); toast('Peso registrato');
+  },
+  'share-tpl': async b => {
+    const t = db.templates.find(x => x.id === b.dataset.id); if (!t) return;
+    const url = shareLink(t);
+    if (navigator.share) { try { await navigator.share({ title: `Scheda: ${t.name}`, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+    try { await navigator.clipboard.writeText(url); toast('Link copiato'); } catch { prompt('Copia il link', url); }
+  },
+  'incoming-save': () => {
+    for (const c of incoming.custom) if (c && typeof c.id === 'string' && !allEx().some(e => e.id === c.id)) db.custom.push({ ...c, name: String(c.name).slice(0, 60) });
+    db.templates.push({ id: uid(), name: incoming.name, items: incoming.items.filter(i => allEx().some(e => e.id === i.ex)) });
+    incoming = null; save(); render(); toast('Scheda aggiunta');
+  },
+  'incoming-no': () => { incoming = null; render(); },
+  restore: b => {
+    const snap = backups()[+b.dataset.i]; if (!snap) return;
+    if (!confirm(`Ripristinare la copia del ${new Date(snap.at).toLocaleString('it-IT')}? I dati attuali verranno sostituiti.`)) return;
+    const apiKey = db.settings.apiKey; db = load(snap.data); db.settings.apiKey = apiKey; save(); render(); toast('Copia ripristinata');
+  },
   reset: () => { if (confirm('Cancellare tutti i dati? Non si può annullare.')) { const tomb = [...db.tomb, ...db.sessions.map(s => ({ id: s.id, at: Date.now() }))]; db = { ...structuredClone(DEFAULTS), tomb }; draft = null; save(); render(); } },
+};
+
+/* ---------- local daily backups ---------- */
+const bkKey = () => storageKey() + '.backups';
+const backups = () => { try { return JSON.parse(localStorage.getItem(bkKey()) || '[]'); } catch { return []; } };
+function autoBackup() {
+  const list = backups(), now = Date.now();
+  if (list[0] && now - list[0].at < 20 * 36e5) return;
+  if (!db.sessions.length && !db.templates.length) return;
+  const snap = { at: now, n: db.sessions.length, data: JSON.stringify({ ...db, settings: { ...db.settings, apiKey: '' } }) };
+  try { localStorage.setItem(bkKey(), JSON.stringify([snap, ...list].slice(0, 4))); } catch { /* storage full: skip */ }
+}
+
+/* ---------- share a workout via link ---------- */
+const b64 = o => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64 = t => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))));
+function shareLink(t) {
+  const customs = db.custom.filter(c => t.items.some(i => i.ex === c.id));
+  return `${location.origin}${location.pathname}#scheda=${b64({ n: t.name, i: t.items.map(i => [i.ex, i.sets, i.reps, i.ss ? 1 : 0]), c: customs })}`;
+}
+let incoming = null;
+const takeShared = () => {
+  const m = location.hash.match(/^#scheda=([\w-]+)$/);
+  if (!m) return;
+  try {
+    const d = unb64(m[1]);
+    if (typeof d.n !== 'string' || !Array.isArray(d.i) || d.i.length > 40) throw new Error('formato');
+    incoming = { name: d.n.slice(0, 60), items: d.i.map(([ex, sets, reps, ss]) => ({ ex: String(ex), sets: Math.min(20, Math.max(1, +sets || 3)), reps: Math.min(100, Math.max(1, +reps || 10)), ss: !!ss })), custom: Array.isArray(d.c) ? d.c.slice(0, 20) : [] };
+  } catch { toast('Link della scheda non valido'); }
+  history.replaceState(null, '', location.pathname + '#schede');
 };
 
 function download(text, ext, type) {
@@ -974,6 +1095,8 @@ document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.setting) {
     db.settings[t.dataset.setting] = t.type === 'number' || t.type === 'range' ? +t.value : t.value.trim();
+    if (t.dataset.setting === 'bodyKg') logWeight(+t.value);
+    if (t.dataset.setting === 'theme') applyTheme();
     save();
   } else if (t.dataset.past && db.active?.past) {
     const v = t.dataset.past === 'at' ? new Date(t.value).getTime() : +t.value;
@@ -1020,8 +1143,8 @@ const takeInvite = () => {
   const m = location.hash.match(/^#invito=([0-9a-f]+)$/i);
   if (m) { invite = m[1]; history.replaceState(null, '', location.pathname + '#altro'); }
 };
-takeInvite();
-addEventListener('hashchange', () => { takeInvite(); document.startViewTransition && !reduced ? document.startViewTransition(render) : render(); });
+takeInvite(); takeShared(); autoBackup();
+addEventListener('hashchange', () => { takeInvite(); takeShared(); document.startViewTransition && !reduced ? document.startViewTransition(render) : render(); });
 render();
 if (auth) sync();
 addEventListener('online', sync);
