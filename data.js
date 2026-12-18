@@ -56,6 +56,14 @@ const RAW = [
   ['russian-twist', 'Russian twist', 'manubri', 'addome'],
   ['crunch-cavi', 'Crunch ai cavi', 'cavi', 'addome'],
   ['mountain-climber', 'Mountain climber', 'corpo libero', 'addome', 'spalle'],
+  ['plank', 'Plank', 'corpo libero', 'addome', 'spalle'],
+  ['plank-laterale', 'Plank laterale', 'corpo libero', 'addome'],
+  ['hollow', 'Hollow hold', 'corpo libero', 'addome'],
+  ['wall-sit', 'Wall sit', 'corpo libero', 'quadricipiti', 'glutei'],
+  ['dead-hang', 'Dead hang', 'corpo libero', 'schiena', 'bicipiti'],
 ];
 
-export const EXERCISES = RAW.map(([id, name, eq, ...muscles]) => ({ id, name, eq, muscles }));
+// Exercises measured in seconds instead of reps.
+const TIMED = new Set(['plank', 'plank-laterale', 'hollow', 'wall-sit', 'dead-hang']);
+
+export const EXERCISES = RAW.map(([id, name, eq, ...muscles]) => ({ id, name, eq, muscles, mode: TIMED.has(id) ? 'time' : 'reps' }));

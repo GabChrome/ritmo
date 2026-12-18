@@ -18,18 +18,22 @@
   <header><h1>Ritmo</h1></header>
   <main id="main"></main>
 
+  <div class="bg-orbs" aria-hidden="true"><i></i><i></i></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
   <div id="rest" class="rest" hidden role="status">
+    <svg class="rest-ring" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15" class="track"/><circle cx="18" cy="18" r="15" class="val" pathLength="100"/></svg>
     <span>Recupero <b id="rest-time">0:00</b></span>
     <button class="btn" data-act="rest-add">+15 s</button>
     <button class="btn" data-act="rest-skip">Salta</button>
   </div>
 
   <nav aria-label="Sezioni">
-    <a href="#oggi">Oggi</a>
-    <a href="#allena">Allena<span id="nav-dot" class="dot" hidden></span></a>
-    <a href="#storico">Storico</a>
-    <a href="#esercizi">Esercizi</a>
-    <a href="#altro">Altro</a>
+    <a href="#oggi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>Oggi</a>
+    <a href="#allena"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10h3v4H2zM19 10h3v4h-3zM5 7h3v10H5zM16 7h3v10h-3zM8 11h8v2H8z"/></svg>Allena<span id="nav-dot" class="dot" hidden></span></a>
+    <a href="#storico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10h3v10zM10.5 20V4h3v16zM17 20v-7h3v7z"/></svg>Progressi</a>
+    <a href="#esercizi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v3H4zM4 10.5h16v3H4zM4 16h16v3H4z"/></svg>Esercizi</a>
+    <a href="#altro"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg>Altro</a>
   </nav>
 
   <dialog id="pick-dlg" aria-labelledby="pick-title">
@@ -41,7 +45,7 @@
 
   <dialog id="sensor-dlg" aria-labelledby="sensor-title">
     <h2 id="sensor-title"></h2>
-    <div id="sensor-count" class="big" aria-live="polite">0</div>
+    <div class="sensor-orb"><div id="sensor-count" class="big" aria-live="polite">0</div><span id="sensor-unit" class="muted">ripetizioni</span></div>
     <p id="sensor-msg" class="muted"></p>
     <label>Kg<input type="number" inputmode="decimal" step="0.5" min="0" id="sensor-kg"></label>
     <div class="row">
@@ -50,5 +54,12 @@
       <button class="btn" data-act="sensor-cancel">Annulla</button>
     </div>
   </dialog>
+
+  <dialog id="info-dlg" aria-label="Dettagli esercizio">
+    <form method="dialog" class="dlg-close"><button class="icon" aria-label="Chiudi">✕</button></form>
+    <div id="info-body"></div>
+  </dialog>
+
+  <dialog id="sum-dlg" class="summary" aria-label="Riepilogo allenamento"><div id="sum-body"></div></dialog>
 </body>
 </html>
