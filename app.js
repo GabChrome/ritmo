@@ -9,7 +9,7 @@ import { api, mergeSessions, mergeKv } from './sync.js';
 let auth = JSON.parse(localStorage.getItem('ritmo.auth') || 'null');
 const storageKey = () => (auth ? `ritmo.v1.${auth.user.email}` : 'ritmo.v1');
 const DEFAULTS = {
-  settings: { goal: 'ipertrofia', level: 'intermedio', minutes: 45, equipment: [...EQUIPMENT], rest: 90, sensitivity: 1.2, weeklyGoal: 3, increment: 2.5, bodyKg: 75, apiKey: '' },
+  settings: { goal: 'ipertrofia', level: 'intermedio', minutes: 45, equipment: [...EQUIPMENT], rest: 90, sensitivity: 1.2, weeklyGoal: 3, increment: 2.5, bodyKg: 75, heightCm: 0, apiKey: '' },
   templates: [], sessions: [], active: null, custom: [],
   tomb: [], kvAt: {}, kvSnap: {}, // cloud sync bookkeeping
 };
@@ -459,6 +459,7 @@ function viewOggi() {
     <button class="btn primary glow" data-act="generate">✦ ${draft ? 'Rigenera' : 'Genera allenamento'}</button>
     ${draft ? viewDraft() : ''}
   </section>
+  ${auth ? '' : '<a class="card nudge" href="#altro"><b>Accedi per sincronizzare</b><span class="muted">Salva i dati nel cloud e usali su ogni dispositivo. Se usi l\'app dalla Home dell\'iPhone, accedi anche lì: è separata da Safari.</span></a>'}
   ${tpls.length ? `<section class="card" style="--i:2"><h2>I tuoi modelli</h2>${tpls.slice(0, 4).map(({ t, r }) => tplRow(t, r)).join('')}<a class="link" href="#schede">Tutte le schede →</a></section>` : ''}
   <button class="btn" data-act="start-empty" style="--i:3">Allenamento libero</button>`;
 }
@@ -533,9 +534,11 @@ function radar(data) {
   const pt = (i, r) => [C + r * Math.sin(2 * Math.PI * i / n), C - r * Math.cos(2 * Math.PI * i / n)].map(v => v.toFixed(1)).join(',');
   const ring = f => data.map((_, i) => pt(i, R * f)).join(' ');
   return `<svg class="radar" viewBox="0 0 220 220" role="img" aria-label="Serie per gruppo muscolare: ${data.map(d => `${d.name} ${Math.round(d.sets)}`).join(', ')}">
-    ${[.25, .5, .75, 1].map(f => `<polygon points="${ring(f)}" class="grid"/>`).join('')}
-    ${data.map((_, i) => `<line x1="${C}" y1="${C}" x2="${pt(i, R).split(',')[0]}" y2="${pt(i, R).split(',')[1]}" class="grid"/>`).join('')}
+    ${[.25, .5, .75, 1].map(f => `<polygon points="${ring(f)}" class="grid ring"/>`).join('')}
+    ${data.map((d, i) => `<polygon points="${C},${C} ${pt(i, R * d.sets / max)} ${pt((i + 1) % n, R * data[(i + 1) % n].sets / max)}" class="wedge"/>`).join('')}
+    ${data.map((_, i) => `<line x1="${C}" y1="${C}" x2="${pt(i, R).split(',')[0]}" y2="${pt(i, R).split(',')[1]}" class="grid spoke"/>`).join('')}
     <polygon points="${data.map((d, i) => pt(i, R * d.sets / max)).join(' ')}" class="area"/>
+    ${[.5, 1].map(f => `<text x="${C + 4}" y="${(C - R * f).toFixed(1)}" class="tick">${Math.round(max * f)}</text>`).join('')}
     ${data.map((d, i) => { const [x, y] = pt(i, R * d.sets / max).split(','); return `<circle cx="${x}" cy="${y}" r="3.5" class="dot"/>`; }).join('')}
     ${data.map((d, i) => { const [x, y] = pt(i, R + 20).split(','); return `<text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${d.name}</text>`; }).join('')}
   </svg>`;
@@ -597,12 +600,23 @@ function viewEsercizi() {
 function viewAltro() {
   const st = db.settings;
   if (auth?.user.admin && !adminData) loadAdmin();
-  return `${accountCard()}<section class="card" style="--i:0"><h2>Impostazioni</h2>
+  const bmi = st.heightCm > 100 ? st.bodyKg / ((st.heightCm / 100) ** 2) : 0;
+  return `${accountCard()}<section class="card" style="--i:0"><h2>Il tuo profilo</h2>
+    <div class="grid2">
+      <label>Peso (kg)<input type="number" min="30" max="250" step="0.5" data-setting="bodyKg" value="${st.bodyKg}"></label>
+      <label>Altezza (cm)<input type="number" min="100" max="230" data-setting="heightCm" value="${st.heightCm || ''}" placeholder="175"></label>
+      <label>Obiettivo<select data-setting="goal">${Object.keys(SCHEME).map(g => `<option ${g === st.goal ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
+      <label>Livello<select data-setting="level">${Object.keys(LEVELS).map(g => `<option ${g === st.level ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
+    </div>
+    ${bmi ? `<p class="muted">Indice di massa corporea: <b>${bmi.toFixed(1)}</b> (indicativo: non distingue muscoli e grasso).</p>` : ''}
+    <p class="label">Come ti piace allenarti</p>
+    <div class="chips">${EQUIPMENT.map(e => `<button class="chip ${st.equipment.includes(e) ? 'on' : ''}" data-act="eq" data-v="${e}" aria-pressed="${st.equipment.includes(e)}">${e}</button>`).join('')}</div>
+    <p class="muted">Peso, obiettivo e attrezzi sono usati per calorie, generazione degli allenamenti e schede create con l'AI.</p></section>
+  <section class="card" style="--i:0"><h2>Impostazioni</h2>
     <div class="grid2">
       <label>Recupero tra le serie (s)<input type="number" min="0" step="5" data-setting="rest" value="${st.rest}"></label>
       <label>Obiettivo settimanale<input type="number" min="1" max="14" data-setting="weeklyGoal" value="${st.weeklyGoal}"></label>
       <label>Incremento carico (kg)<input type="number" min="0.5" step="0.5" data-setting="increment" value="${st.increment}"></label>
-      <label>Peso corporeo (kg)<input type="number" min="30" max="250" step="0.5" data-setting="bodyKg" value="${st.bodyKg}"></label>
     </div>
     <label>Sensibilità del sensore: <output id="sens-out">${st.sensitivity}</output>
       <input type="range" min="0.5" max="3" step="0.1" data-setting="sensitivity" value="${st.sensitivity}"></label>
@@ -627,6 +641,7 @@ function render() {
   document.querySelectorAll('nav a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === '#' + r ? 'page' : 'false'));
   $('#nav-dot').hidden = !db.active;
   countUp(); bindBody(); tick();
+  if (r === 'oggi') init3d();
 }
 
 function go(r) {
@@ -643,13 +658,38 @@ function countUp() {
   });
 }
 
+let body3 = null, selMuscle = null;
+
+function showMuscle(m) {
+  selMuscle = m;
+  const p = recovery()[m], info = recoveryInfo(db.sessions, exById, MUSCLES)[m];
+  document.querySelectorAll('.mu.sel').forEach(x => x.classList.remove('sel'));
+  document.querySelectorAll(`.mu[data-m="${m}"]`).forEach(x => x.classList.add('sel'));
+  body3?.select(m);
+  $('#muscle-info').innerHTML = `<b style="color:${tint(p)}">${m} · ${p}%</b> · ${state(p)[0]}<br><span class="muted">${info.last ? `Ultimo allenamento: ${ago(info.last)}. ` : 'Mai allenato. '}${info.readyH > 0 ? `Pronto tra circa ${fmtDur(info.readyH * 60)}.` : 'Pronto da allenare.'}</span>`;
+}
+
+// Upgrade the SVG body to the WebGL one when the device supports it; the SVG stays as fallback.
+async function init3d() {
+  const box = $('#body3d');
+  if (!box) return;
+  try {
+    const gl = await import('./body3.js');
+    if (!gl.webgl()) return;
+    const rec = recovery(), css = getComputedStyle(document.documentElement);
+    const colors = Object.fromEntries(MUSCLES.map(m => [m, css.getPropertyValue('--' + state(rec[m])[1]).trim()]));
+    const api3 = await gl.mount(box, { colors, onPick: showMuscle, onSide: s => { side = s; updateFlipBtn(); }, selected: selMuscle });
+    if (api3) { body3 = api3; box.classList.add('gl'); }
+  } catch { /* stay on the SVG body */ }
+}
+
 // Drag horizontally to spin the body; release snaps to front or back.
 function bindBody() {
   const box = $('#body3d');
   if (!box) return;
   const flip = box.querySelector('.flip');
   let x0 = null, base = 0, moved = false;
-  box.addEventListener('pointerdown', e => { x0 = e.clientX; base = side === 'front' ? 0 : 180; moved = false; flip.classList.add('dragging'); });
+  box.addEventListener('pointerdown', e => { if (box.classList.contains('gl')) return; x0 = e.clientX; base = side === 'front' ? 0 : 180; moved = false; flip.classList.add('dragging'); });
   box.addEventListener('pointermove', e => {
     if (x0 === null) return;
     const dx = e.clientX - x0;
@@ -797,14 +837,8 @@ const ACTIONS = {
   'start-tpl': b => startFrom(db.templates.find(t => t.id === b.dataset.id)),
   'rm-tpl': b => { if (confirm('Eliminare il modello?')) { db.templates = db.templates.filter(t => t.id !== b.dataset.id); save(); render(); } },
   'rename-tpl': b => { const t = db.templates.find(x => x.id === b.dataset.id); const n = prompt('Nuovo nome', t.name); if (n) { t.name = n; save(); render(); } },
-  flip: () => { side = side === 'front' ? 'back' : 'front'; $('#body3d .flip').style.setProperty('--ry', `${side === 'front' ? 0 : 180}deg`); updateFlipBtn(); },
-  muscle: b => {
-    if ($('#body3d')?.dataset.dragged) return;
-    const m = b.dataset.m, p = recovery()[m], info = recoveryInfo(db.sessions, exById, MUSCLES)[m];
-    document.querySelectorAll('.mu.sel').forEach(x => x.classList.remove('sel'));
-    document.querySelectorAll(`.mu[data-m="${m}"]`).forEach(x => x.classList.add('sel'));
-    $('#muscle-info').innerHTML = `<b style="color:${tint(p)}">${m} · ${p}%</b> · ${state(p)[0]}<br><span class="muted">${info.last ? `Ultimo allenamento: ${ago(info.last)}. ` : 'Mai allenato. '}${info.readyH > 0 ? `Pronto tra circa ${fmtDur(info.readyH * 60)}.` : 'Pronto da allenare.'}</span>`;
-  },
+  flip: () => { if (body3 && $('#body3d.gl')) return body3.flip(); side = side === 'front' ? 'back' : 'front'; $('#body3d .flip').style.setProperty('--ry', `${side === 'front' ? 0 : 180}deg`); updateFlipBtn(); },
+  muscle: b => { if (!$('#body3d')?.dataset.dragged) showMuscle(b.dataset.m); },
   'add-set': b => addSet(+b.dataset.i),
   'rm-set': b => { db.active.items[+b.dataset.i].sets.splice(+b.dataset.j, 1); save(); render(); },
   'set-type': b => {
@@ -901,8 +935,8 @@ const ACTIONS = {
     if (!prompt) return alert('Descrivi cosa vuoi ottenere.');
     runBusy('Sto creando la scheda con l\'AI…', async () => {
       const { aiPlans } = await import('./ai.js');
-      const { equipment, level } = db.settings;
-      return fromAi(await aiPlans({ apiKey: db.settings.apiKey, prompt: `${prompt}\n\nLivello: ${level}. Attrezzatura disponibile: ${equipment.join(', ')}.`, library: allEx().map(e => e.name), mode: 'crea' }));
+      const { equipment, level, goal, bodyKg, heightCm } = db.settings;
+      return fromAi(await aiPlans({ apiKey: db.settings.apiKey, prompt: `${prompt}\n\nProfilo: obiettivo ${goal}, livello ${level}${bodyKg ? `, peso ${bodyKg} kg` : ''}${heightCm ? `, altezza ${heightCm} cm` : ''}. Attrezzatura preferita: ${equipment.join(', ')}.`, library: allEx().map(e => e.name), mode: 'crea' }));
     });
   },
   'import-run': () => {

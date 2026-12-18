@@ -281,3 +281,16 @@ textarea:focus { border-color: var(--accent); }
 .invite-box { display: grid; gap: 8px; margin: 10px 0; padding: 12px; border: 1px dashed var(--line-2); border-radius: 14px; }
 .invite-box input { width: 100%; }
 h3 { margin: 18px 0 6px; }
+
+/* radar web: visible rings, spokes and wedges meeting at the centre */
+.radar .grid { stroke: rgba(255,255,255,.22); }
+.radar .spoke { stroke: rgba(255,255,255,.3); }
+.radar .wedge { fill: rgba(198,244,50,.16); stroke: none; transform-origin: 110px 110px; animation: radar-in .9s var(--ease) both; }
+.radar .tick { font-size: 8px; font-weight: 600; fill: var(--muted); }
+.nudge { display: grid; gap: 4px; text-decoration: none; color: var(--text); }
+@media (prefers-reduced-motion: reduce) { .radar .wedge { animation: none; } }
+
+/* WebGL body replaces the SVG flip card */
+.body3d.gl { height: 400px; perspective: none; animation: none; display: block; }
+.body3d.gl .flip, .body3d.gl .floor { display: none; }
+.body3d.gl canvas { display: block; }
