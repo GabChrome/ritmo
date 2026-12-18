@@ -49,3 +49,18 @@ test('groupLoad counts secondary muscles at half', () => {
   assert.deepEqual([g[0].sets, g[3].sets], [2, 1]);
   assert.equal(groupLoad([sess(now - 9 * DAY, [{ ex: 'x', sets: [{}] }])], lookup, now - 7 * DAY)[0].sets, 0);
 });
+
+import { exerciseHistory, trend } from '../stats.js';
+test('exerciseHistory: one point per session with top set', () => {
+  const S = (t, sets) => ({ end: t, items: [{ ex: 'a', sets }] });
+  const h = exerciseHistory([S(2, [{ kg: 22, reps: 8 }, { kg: 20, reps: 12 }]), S(1, [{ kg: 20, reps: 10 }, { kg: 20, reps: 5, type: 'riscaldamento' }])], 'a');
+  assert.equal(h.length, 2);
+  assert.deepEqual([h[0].kg, h[0].reps, h[1].kg, h[1].reps, h[1].maxReps], [20, 10, 22, 8, 12]);
+});
+test('trend: gain and stall', () => {
+  const H = (...v) => v.map((score, i) => ({ score, t: i * 864e5 }));
+  assert.equal(trend(H(10)), null);
+  assert.equal(Math.round(trend(H(20, 22)).pct), 10);
+  assert.equal(trend(H(30, 40, 35, 38, 36)).stalled, true);
+  assert.equal(trend(H(30, 32, 34, 36)).stalled, false);
+});

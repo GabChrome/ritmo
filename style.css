@@ -389,3 +389,18 @@ html.vt-soft::view-transition-new(root) { animation: .32s var(--ease) both vt-fa
   .body3d { height: 410px; }
   .hero-stats .stat b { font-size: 2rem; }
 }
+
+/* exercise progression */
+.prog-row { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border-radius: 14px; cursor: pointer; transition: background-color .25s, transform .2s var(--ease); }
+.prog-row:hover, .prog-row.on { background: rgba(198,244,50,.1); }
+.prog-row:active { transform: scale(.98); }
+.prog-row:focus-visible { outline: 2px solid var(--accent); }
+.prog-row .pn { flex: 1; min-width: 0; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spark { width: 56px; height: 18px; flex: none; }
+.spark polyline { fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.prog-row b { min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
+.up { color: var(--ok); } .down { color: var(--bad); } .flat { color: var(--warn); }
+.pchart { width: 100%; height: auto; margin: 10px 0 4px; }
+.pgrid { stroke: var(--line); stroke-width: 1; }
+.prog-log { margin-top: 6px; }
+.chips + .kpis { margin-top: 12px; }

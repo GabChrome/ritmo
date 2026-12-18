@@ -121,3 +121,25 @@ export function groupLoad(sessions, exById, from = 0, to = Infinity) {
   }
   return out;
 }
+
+// Per-session history of one exercise: heaviest set, best reps, estimated 1RM. Bodyweight exercises (no kg) score by reps.
+export function exerciseHistory(sessions, id) {
+  const out = [];
+  for (const s of sessions) {
+    const it = s.items.find(x => x.ex === id), ws = it ? workSets(it).filter(x => (+x.reps || 0) > 0) : [];
+    if (!ws.length) continue;
+    const top = ws.reduce((a, b) => ((+b.kg || 0) - (+a.kg || 0) || (+b.reps || 0) - (+a.reps || 0)) > 0 ? b : a);
+    const maxReps = Math.max(...ws.map(x => +x.reps || 0)), best = Math.max(...ws.map(e1rm));
+    out.push({ t: s.end, kg: +top.kg || 0, reps: +top.reps || 0, maxReps, e1rm: best, score: best > 0 ? best : maxReps, sets: ws.length });
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+
+// Overall change first→last session, and whether the last 3 sessions failed to beat everything before them.
+export function trend(h) {
+  if (h.length < 2) return null;
+  const first = h[0].score, last = h.at(-1).score;
+  const pct = first ? ((last - first) / first) * 100 : 0;
+  const stalled = h.length >= 4 && Math.max(...h.slice(-3).map(x => x.score)) <= Math.max(...h.slice(0, -3).map(x => x.score));
+  return { pct, stalled, days: (h.at(-1).t - h[0].t) / 864e5 };
+}

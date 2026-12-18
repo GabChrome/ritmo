@@ -1,6 +1,6 @@
 import { createRepCounter } from './reps.js';
 import { EXERCISES, MUSCLES, EQUIPMENT } from './data.js';
-import { GROUPS, e1rm, isWork, workSets, volume, weekStart, streak, weeklyVolume, prs, totals, groupLoad, recoveryInfo, recovery as calcRecovery } from './stats.js';
+import { GROUPS, e1rm, isWork, workSets, volume, weekStart, streak, weeklyVolume, prs, totals, groupLoad, exerciseHistory, trend, recoveryInfo, recovery as calcRecovery } from './stats.js';
 import { bodySVG } from './body.js';
 import { parsePlan, matchExercise } from './plan.js';
 import { api, mergeSessions, mergeKv } from './sync.js';
@@ -22,7 +22,7 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let db = load();
 const applyTheme = () => { const t = db.settings.theme; if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.dataset.theme = t; };
 applyTheme();
-let draft = null, progEx = null, side = 'front';
+let draft = null, progEx = null, progMetric = 'kg', side = 'front';
 let picker = null;                       // { swap: index } | null
 let sensor = { idx: -1, counter: null, onMotion: null, timer: 0, mode: 'reps', secs: 0 };
 let restEnd = 0, restTotal = 1, audio = null, lastRoute = null;
@@ -166,19 +166,55 @@ function bars(data, { h = 120, label }) {
       <text x="${i * w + w / 2}" y="${h + 14}" text-anchor="middle">${esc(d.l)}</text>`; }).join('')}</svg>`;
 }
 
-function lineChart(id) {
-  const pts = db.sessions.map(s => { const it = s.items.find(x => x.ex === id); const ws = it ? workSets(it) : []; return ws.length ? Math.max(...ws.map(e1rm)) : null; }).filter(v => v !== null);
-  if (!pts.length) return '<p class="muted">Nessun dato.</p>';
-  const best = Math.max(...pts), last = pts.at(-1);
-  const head = `<div class="kpis"><div><span class="muted">1RM stimato</span><b data-count="${Math.round(last)}">${Math.round(last)}</b> kg</div><div><span class="muted">Record</span><b>${best.toFixed(1)}</b> kg</div></div>`;
-  if (pts.length < 2) return head;
-  const lo = Math.min(...pts), span = best - lo || 1;
-  const xy = pts.map((v, i) => [(i / (pts.length - 1)) * 300, 105 - ((v - lo) / span) * 90]);
-  const d = xy.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ');
-  return `${head}<svg viewBox="-6 0 312 120" class="line" role="img" aria-label="Andamento del massimale stimato">
-    <defs><linearGradient id="area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".35"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
-    <path d="${d} L300 120 L0 120 Z" fill="url(#area)" class="fade"/><path d="${d}" class="stroke" pathLength="1"/>
-    ${xy.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="3.5" class="dot-pt"/>`).join('')}</svg>`;
+const fmtD = t => new Date(t).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' });
+const METRICS = { kg: ['Peso', x => x.kg, 'kg'], reps: ['Ripetizioni', x => x.maxReps, 'rip'], e1rm: ['1RM stimato', x => Math.round(x.e1rm * 10) / 10, 'kg'] };
+
+function spark(h) {
+  const v = h.slice(-10).map(x => x.score), lo = Math.min(...v), sp = Math.max(...v) - lo || 1;
+  const pts = v.map((y, i) => `${((i / Math.max(1, v.length - 1)) * 56).toFixed(1)},${(16 - ((y - lo) / sp) * 14).toFixed(1)}`).join(' ');
+  return `<svg class="spark" viewBox="-2 -1 60 19" aria-hidden="true"><polyline points="${pts}"/></svg>`;
+}
+
+function progChart(h, key) {
+  const [, f, unit] = METRICS[key], pts = h.map(x => ({ t: x.t, v: f(x) }));
+  if (pts.length < 2) return '<p class="muted">Servono almeno due allenamenti con questo esercizio per vedere l\'andamento.</p>';
+  const W = 320, H = 160, L = 34, R = 12, T = 14, B = 26;
+  const lo0 = Math.min(...pts.map(p => p.v)), hi0 = Math.max(...pts.map(p => p.v)), padV = (hi0 - lo0) * 0.15 || 1;
+  const lo = Math.max(0, lo0 - padV), hi = hi0 + padV, t0 = pts[0].t, tN = pts.at(-1).t || 1;
+  const x = t => L + ((t - t0) / (tN - t0 || 1)) * (W - L - R), y = v => H - B - ((v - lo) / (hi - lo)) * (H - B - T);
+  const xy = pts.map(p => [x(p.t), y(p.v)]), d = xy.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ');
+  const grid = [0, 0.5, 1].map(k => { const v = lo + (hi - lo) * k; return `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" class="pgrid"/><text x="${L - 6}" y="${(y(v) + 3).toFixed(1)}" class="wlbl" text-anchor="end">${Math.round(v * 10) / 10}</text>`; }).join('');
+  return `<svg class="pchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${METRICS[key][0]} da ${pts[0].v} a ${pts.at(-1).v} ${unit}">
+    <defs><linearGradient id="parea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".3"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
+    ${grid}<path d="${d} L${xy.at(-1)[0].toFixed(1)} ${H - B} L${xy[0][0].toFixed(1)} ${H - B} Z" fill="url(#parea)"/><path d="${d}" class="wline"/>
+    ${xy.map((p, i) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="${i === xy.length - 1 ? 4.5 : 3}" class="wdot"><title>${fmtD(pts[i].t)}: ${pts[i].v} ${unit}</title></circle>`).join('')}
+    <text x="${L}" y="${H - 7}" class="wlbl">${fmtD(t0)}</text><text x="${W - R}" y="${H - 7}" class="wlbl" text-anchor="end">${fmtD(tN)}</text></svg>`;
+}
+
+function progressCard(used) {
+  const rows = used.map(id => { const h = exerciseHistory(db.sessions, id); return { id, h, tr: trend(h) }; }).filter(r => r.tr);
+  const up = rows.filter(r => r.tr.pct > 0 && !r.tr.stalled).sort((a, b) => b.tr.pct - a.tr.pct);
+  const low = rows.filter(r => !(r.tr.pct > 0 && !r.tr.stalled)).sort((a, b) => a.tr.pct - b.tr.pct);
+  const row = r => `<li><button class="prog-row ${r.id === progEx ? 'on' : ''}" data-act="prog-pick" data-id="${esc(r.id)}"><span class="pn">${esc(exById(r.id).name)}</span>${spark(r.h)}
+    <b class="${r.tr.stalled ? 'flat' : r.tr.pct > 0 ? 'up' : 'down'}">${r.tr.stalled ? 'fermo' : (r.tr.pct > 0 ? '+' : '') + Math.round(r.tr.pct) + '%'}</b></button></li>`;
+  const h = exerciseHistory(db.sessions, progEx), allBw = h.every(x => !x.kg);
+  const key = allBw && progMetric !== 'e1rm' ? 'reps' : progMetric, tr = trend(h), f = METRICS[key][1], unit = METRICS[key][2];
+  const first = h[0] && f(h[0]), last = h.at(-1) && f(h.at(-1)), best = h.length ? Math.max(...h.map(f)) : 0;
+  const weeks = tr ? Math.max(1, Math.round(tr.days / 7)) : 0;
+  const diff = tr && first ? ((last - first) / first) * 100 : 0;
+  return `<section class="card" style="--i:3"><h2>Progressione esercizi</h2>
+    ${rows.length ? `<p class="muted">Quanto sei migliorato su ogni esercizio, dal primo all'ultimo allenamento. "Fermo" = gli ultimi 3 allenamenti non superano il tuo meglio.</p>
+      ${up.length ? `<p class="label">In crescita</p><ul class="plain">${up.map(row).join('')}</ul>` : ''}
+      ${low.length ? `<p class="label">Da migliorare</p><ul class="plain">${low.map(row).join('')}</ul>` : ''}` : '<p class="muted">Registra lo stesso esercizio in almeno due allenamenti per vedere i progressi.</p>'}
+  </section>
+  <section class="card" style="--i:3"><h2>Dettaglio esercizio</h2>
+    ${used.length ? `<select data-act-change="prog" aria-label="Esercizio">${used.map(id => `<option value="${esc(id)}" ${id === progEx ? 'selected' : ''}>${esc(exById(id).name)}</option>`).join('')}</select>
+      <div class="chips" role="group" aria-label="Misura">${Object.entries(METRICS).map(([k, [l]]) => `<button class="chip ${k === key ? 'on' : ''}" data-act="prog-metric" data-k="${k}" aria-pressed="${k === key}">${l}</button>`).join('')}</div>
+      ${tr ? `<div class="kpis"><div><span class="muted">Ultimo</span><b>${last}</b> ${unit}</div><div><span class="muted">Meglio</span><b>${best}</b> ${unit}</div><div><span class="muted">Da inizio</span><b class="${diff >= 0 ? 'up' : 'down'}">${diff > 0 ? '+' : ''}${Math.round(diff)}%</b></div></div>
+        <p class="muted">Da ${first} a ${last} ${unit} in ${weeks} ${weeks === 1 ? 'settimana' : 'settimane'}.</p>` : ''}
+      ${progChart(h, key)}
+      <ul class="plain prog-log">${h.slice(-6).reverse().map(x => `<li class="lib"><span>${fmtD(x.t)}</span><span><b>${x.kg ? x.kg + ' kg × ' : ''}${x.reps}</b> <span class="muted">· ${x.sets} serie</span></span></li>`).join('')}</ul>`
+      : '<p class="muted">Completa un allenamento per vedere i progressi.</p>'}</section>`;
 }
 
 function body3d(colorOf, interactive = true) {
@@ -634,9 +670,7 @@ function viewStorico() {
     <p class="muted">Serie svolte per gruppo (i muscoli secondari valgono metà). Più l'area è ampia in un angolo, più quel gruppo è stato allenato.</p></section>
   <section class="card" style="--i:2"><h2>Serie per muscolo · questa settimana</h2>
     ${perMuscle.map(x => `<div class="rec-row"><span>${x.m}</span><div class="bar"><i class="grow-x" style="width:${(x.n / maxM) * 100}%"></i></div><b>${x.n}</b></div>`).join('')}</section>
-  <section class="card" style="--i:3"><h2>Andamento esercizio</h2>
-    ${used.length ? `<select data-act-change="prog" aria-label="Esercizio">${used.map(id => `<option value="${esc(id)}" ${id === progEx ? 'selected' : ''}>${esc(exById(id).name)}</option>`).join('')}</select>${lineChart(progEx)}`
-      : '<p class="muted">Completa un allenamento per vedere i progressi.</p>'}</section>
+  ${progressCard(used)}
   ${best.length ? `<section class="card" style="--i:4"><h2>Record personali</h2><ul class="plain">${best.slice(0, 8).map(b => `<li class="lib"><span><b>${esc(exById(b.id).name)}</b></span><span class="pr">${b.v.toFixed(1)} kg</span></li>`).join('')}</ul></section>` : ''}
   <section class="card"><div class="ex-head"><h2>Peso corporeo</h2><span class="pill">${db.weights.at(-1)?.kg ?? db.settings.bodyKg} kg</span></div>
     <div class="row"><input type="number" id="w-in" min="30" max="250" step="0.1" placeholder="Peso di oggi (kg)" aria-label="Peso di oggi"><button class="btn primary sm" data-act="log-weight">Registra</button></div>
@@ -855,7 +889,7 @@ function showInfo(id) {
   $('#info-body').innerHTML = `<h2>${esc(e.name)}</h2><p class="muted">${esc(e.eq)}${e.mode === 'time' ? ' · a tempo' : ''}</p>
     <div class="mini-bodies">${bodySVG('front', color)}${bodySVG('back', color)}</div>
     <div class="legend"><span><i style="background:var(--accent)"></i>Principale: ${esc(e.muscles[0] || '–')}</span>${e.muscles.length > 1 ? `<span><i style="background:var(--accent-2)"></i>Secondari: ${e.muscles.slice(1).map(esc).join(', ')}</span>` : ''}</div>
-    ${lastIt ? `<p>Ultima volta (${relDay(lastS.end)}): ${lastIt.sets.map(x => `${esc(x.reps)}×${esc(x.kg || 0)}`).join(' · ')}</p>${lineChart(id)}` : '<p class="muted">Non ancora eseguito.</p>'}`;
+    ${lastIt ? `<p>Ultima volta (${relDay(lastS.end)}): ${lastIt.sets.map(x => `${esc(x.reps)}×${esc(x.kg || 0)}`).join(' · ')}</p>${progChart(exerciseHistory(db.sessions, id), 'e1rm')}` : '<p class="muted">Non ancora eseguito.</p>'}`;
   $('#info-dlg').showModal();
 }
 
@@ -997,6 +1031,8 @@ const ACTIONS = {
   'cal-prev': () => { const d = new Date(calMonth); calMonth = new Date(d.getFullYear(), d.getMonth() - 1, 1).getTime(); smooth(render); },
   'cal-next': () => { const d = new Date(calMonth); calMonth = new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime(); smooth(render); },
   'cal-day': b => { calSel = +b.dataset.k === calSel ? null : +b.dataset.k; smooth(render); },
+  'prog-pick': b => { progEx = b.dataset.id; smooth(render); const d = [...document.querySelectorAll('main h2')].find(h => h.textContent === 'Dettaglio esercizio'); d?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' }); },
+  'prog-metric': b => { progMetric = b.dataset.k; smooth(render); },
   period: b => { period = b.dataset.k; smooth(render); },
   'log-past': () => {
     const base = calSel ?? dayKey(Date.now());
