@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Ritmo · Allenamento</title>
+  <meta name="theme-color" content="#0e1116">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Ritmo">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header><h1>Ritmo</h1></header>
+  <main id="main"></main>
+
+  <div id="rest" class="rest" hidden role="status">
+    <span>Recupero <b id="rest-time">0:00</b></span>
+    <button class="btn" data-act="rest-add">+15 s</button>
+    <button class="btn" data-act="rest-skip">Salta</button>
+  </div>
+
+  <nav aria-label="Sezioni">
+    <a href="#oggi">Oggi</a>
+    <a href="#allena">Allena<span id="nav-dot" class="dot" hidden></span></a>
+    <a href="#storico">Storico</a>
+    <a href="#esercizi">Esercizi</a>
+    <a href="#altro">Altro</a>
+  </nav>
+
+  <dialog id="pick-dlg" aria-labelledby="pick-title">
+    <div class="dlg-head"><h2 id="pick-title">Aggiungi esercizio</h2>
+      <form method="dialog"><button class="icon" aria-label="Chiudi">✕</button></form></div>
+    <div class="grid2"><input type="search" id="pick-q" placeholder="Cerca…" aria-label="Cerca esercizio"><select id="pick-m" aria-label="Muscolo"></select></div>
+    <ul class="plain" id="pick-list"></ul>
+  </dialog>
+
+  <dialog id="sensor-dlg" aria-labelledby="sensor-title">
+    <h2 id="sensor-title"></h2>
+    <div id="sensor-count" class="big" aria-live="polite">0</div>
+    <p id="sensor-msg" class="muted"></p>
+    <label>Kg<input type="number" inputmode="decimal" step="0.5" min="0" id="sensor-kg"></label>
+    <div class="row">
+      <button class="btn primary" id="sensor-start" data-act="sensor-start">Avvia</button>
+      <button class="btn primary" data-act="sensor-save">Salva serie</button>
+      <button class="btn" data-act="sensor-cancel">Annulla</button>
+    </div>
+  </dialog>
+</body>
+</html>
