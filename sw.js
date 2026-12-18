@@ -1,5 +1,5 @@
 // Network-first so updates show up immediately; cache keeps the app working offline in the gym.
-const CACHE = 'ritmo-v11';
+const CACHE = 'ritmo-v12';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'data.js', 'reps.js', 'stats.js', 'body.js', 'plan.js', 'sync.js', 'ai.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'assets/fonts/manrope-latin.woff2', 'assets/fonts/manrope-latin-ext.woff2'];
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });

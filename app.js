@@ -420,8 +420,7 @@ function viewSchede() {
     <p class="muted">${hasKey ? 'Uso l\'AI: legge anche PDF scansionati e formati liberi.' : 'Senza chiave API leggo i PDF con testo e le righe tipo "Panca piana 4x10".'}</p>
   </section>
   ${planPreview()}
-  <a class="btn" href="#skill">Skill calisthenics →</a>
-  <a class="btn" href="#esercizi">Libreria esercizi →</a>`;
+  <div class="row span2"><a class="btn" href="#skill">Skill calisthenics →</a><a class="btn" href="#esercizi">Libreria esercizi →</a></div>`;
 }
 
 function viewScheda() {
