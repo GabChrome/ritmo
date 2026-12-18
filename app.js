@@ -1,6 +1,6 @@
 import { createRepCounter } from './reps.js';
-import { EXERCISES, MUSCLES, EQUIPMENT } from './data.js';
-import { GROUPS, e1rm, isWork, workSets, volume, weekStart, streak, weeklyVolume, prs, totals, groupLoad, exerciseHistory, trend, recoveryInfo, recovery as calcRecovery } from './stats.js';
+import { EXERCISES, MUSCLES, EQUIPMENT, SKILLS, CALI_PLANS } from './data.js';
+import { GROUPS, e1rm, isWork, workSets, volume, weekStart, streak, weeklyVolume, prs, totals, groupLoad, bestByEx, skillLevel, exerciseHistory, trend, recoveryInfo, recovery as calcRecovery } from './stats.js';
 import { bodySVG } from './body.js';
 import { parsePlan, matchExercise } from './plan.js';
 import { api, mergeSessions, mergeKv } from './sync.js';
@@ -10,7 +10,7 @@ let auth = JSON.parse(localStorage.getItem('ritmo.auth') || 'null');
 const storageKey = () => (auth ? `ritmo.v1.${auth.user.email}` : 'ritmo.v1');
 const DEFAULTS = {
   settings: { goal: 'ipertrofia', level: 'intermedio', minutes: 45, equipment: [...EQUIPMENT], rest: 90, sensitivity: 1.2, weeklyGoal: 3, increment: 2.5, bodyKg: 75, heightCm: 0, theme: 'auto', apiKey: '' },
-  templates: [], sessions: [], active: null, custom: [], weights: [],
+  templates: [], sessions: [], active: null, custom: [], weights: [], skills: {},
   tomb: [], kvAt: {}, kvSnap: {}, // cloud sync bookkeeping
 };
 const SCHEME = { forza: { sets: 5, reps: 5 }, ipertrofia: { sets: 4, reps: 10 }, resistenza: { sets: 3, reps: 15 } };
@@ -70,14 +70,14 @@ function generate() {
   const { goal, level, minutes, equipment } = db.settings, rec = recovery();
   const n = Math.max(2, Math.round((minutes / 10) * LEVELS[level].ex));
   const focus = MUSCLES.filter(m => rec[m] >= 60).sort((a, b) => rec[b] - rec[a] || Math.random() - 0.5).slice(0, Math.ceil(n / 2) + 1);
-  const pool = allEx().filter(e => equipment.includes(e.eq) && e.mode !== 'time');
+  const pool = allEx().filter(e => equipment.includes(e.eq) && (!e.skill || ['avanzato', 'esperto'].includes(level)));
   const picked = [];
   for (let i = 0; picked.length < n && i < n * 4 && focus.length; i++) {
     const opts = pool.filter(e => e.muscles[0] === focus[i % focus.length] && !picked.includes(e));
     if (opts.length) picked.push(opts[Math.floor(Math.random() * opts.length)]);
   }
   const sc = SCHEME[goal], sets = Math.max(2, sc.sets + LEVELS[level].sets);
-  return { name: `Su misura · ${goal}`, items: picked.map(e => ({ ex: e.id, sets, reps: sc.reps })) };
+  return { name: `Su misura · ${goal}`, items: picked.map(e => ({ ex: e.id, sets: e.mode === 'time' ? 3 : sets, reps: e.mode === 'time' ? 20 + 10 * Object.keys(LEVELS).indexOf(level) : sc.reps })) };
 }
 
 const newItem = (ex, sets, reps) => ({ ex, target: { sets, reps, kg: suggestKg(ex, reps) }, sets: [], ss: false });
@@ -225,7 +225,7 @@ function body3d(colorOf, interactive = true) {
 /* ---------- account & cloud sync ---------- */
 
 let syncTimer = 0, syncing = false, syncMsg = '', invite = '', adminData = null, newInvite = '';
-const kvOf = () => ({ templates: JSON.stringify(db.templates), custom: JSON.stringify(db.custom), settings: JSON.stringify({ ...db.settings, apiKey: undefined }), weights: JSON.stringify(db.weights) });
+const kvOf = () => ({ templates: JSON.stringify(db.templates), custom: JSON.stringify(db.custom), settings: JSON.stringify({ ...db.settings, apiKey: undefined }), weights: JSON.stringify(db.weights), skills: JSON.stringify(db.skills) });
 const scheduleSync = () => { clearTimeout(syncTimer); syncTimer = setTimeout(sync, 2000); };
 const clock = () => new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
 
@@ -313,6 +313,7 @@ const ICONS = {
   spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>',
   trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H4a3 3 0 0 0 4 4M16 6h4a3 3 0 0 1-4 4M12 13v4M8 20h8M10 17h4"/>',
   star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   share: '<path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"/>', timer: '<circle cx="12" cy="13" r="7"/><path d="M12 9v4l2.5 1.5M9.5 3h5"/>',
   left: '<path d="M15 5l-7 7 7 7"/>', right: '<path d="M9 5l7 7-7 7"/>',
 };
@@ -418,6 +419,7 @@ function viewSchede() {
     <p class="muted">${hasKey ? 'Uso l\'AI: legge anche PDF scansionati e formati liberi.' : 'Senza chiave API leggo i PDF con testo e le righe tipo "Panca piana 4x10".'}</p>
   </section>
   ${planPreview()}
+  <a class="btn" href="#skill">Skill calisthenics →</a>
   <a class="btn" href="#esercizi">Libreria esercizi →</a>`;
 }
 
@@ -505,7 +507,7 @@ function adviceCard(rec, tpls) {
     <p class="muted">${sub}</p>
     <div class="week" role="img" aria-label="Giorni consigliati: ${[1, 2, 3, 4, 5, 6, 0].filter(d => days.includes(d)).map(d => DOW_FULL[d]).join(', ')}">${[1, 2, 3, 4, 5, 6, 0].map(d => `<span class="${days.includes(d) ? 'plan' : ''} ${d === today ? 'today' : ''}">${DOW[d]}</span>`).join('')}</div>
     <p class="muted">Giorni consigliati in base alle tue abitudini e all'obiettivo di ${db.settings.weeklyGoal} a settimana.</p>
-    ${best && !trainedToday ? `<button class="btn primary glow" data-act="start-tpl" data-id="${best.t.id}">Inizia ${esc(best.t.name)}</button>` : ''}</section>`;
+    <div class="row">${best && !trainedToday ? `<button class="btn primary glow" data-act="start-tpl" data-id="${best.t.id}">Inizia ${esc(best.t.name)}</button>` : ''}<button class="btn ${best && !trainedToday ? '' : 'primary'}" data-act="start-empty">Allenamento libero</button></div></section>`;
 }
 
 function viewOggi() {
@@ -541,7 +543,7 @@ function viewOggi() {
   </section>
   ${auth ? '' : '<a class="card nudge" href="#altro"><b>Accedi per sincronizzare</b><span class="muted">Salva i dati nel cloud e usali su ogni dispositivo. Se usi l\'app dalla Home dell\'iPhone, accedi anche lì: è separata da Safari.</span></a>'}
   ${tpls.length ? `<section class="card" style="--i:3"><h2>Le tue schede</h2>${tpls.slice(0, 4).map(({ t, r }) => tplRow(t, r)).join('')}<a class="link" href="#schede">Tutte le schede →</a></section>` : ''}
-  <button class="btn" data-act="start-empty" style="--i:3">Allenamento libero</button>`;
+`;
 }
 
 function tplRow(t, r) {
@@ -566,7 +568,7 @@ function exCard(it, i) {
     <div class="ex-head"><button class="ex-name" data-act="info" data-id="${esc(e.id)}">${esc(e.name)}<span class="muted">${esc(e.eq)} · ${e.muscles.map(esc).join(', ')}</span></button>
       <button class="icon" data-act="rm-ex" data-i="${i}" aria-label="Rimuovi ${esc(e.name)}">${ic('x')}</button></div>
     <p class="target">Obiettivo <b>${it.target.sets}×${it.target.reps}${timed ? ' s' : ''}</b>${it.target.kg ? ` · <b>${it.target.kg} kg</b> <span class="tag">progressione</span>` : ''}</p>
-    ${it.sets.length ? `<table><thead><tr><th>Serie</th><th>Kg</th><th>${timed ? 'Sec' : 'Rip.'}</th><th>RPE</th><th></th></tr></thead><tbody>
+    ${it.sets.length ? `<table><thead><tr><th>Serie</th><th>${e.eq === 'corpo libero' ? 'Kg extra' : 'Kg'}</th><th>${timed ? 'Sec' : 'Rip.'}</th><th>RPE</th><th></th></tr></thead><tbody>
     ${it.sets.map((s, j) => `<tr class="set-row ${s.type || 'normale'}">
       <td><button class="set-type" data-act="set-type" data-i="${i}" data-j="${j}" aria-label="Tipo serie: ${s.type || 'normale'}">${s.type === 'riscaldamento' ? 'R' : s.type === 'drop' ? 'D' : j + 1}</button>${s.auto ? '<span class="tag">auto</span>' : ''}</td>
       <td><input type="number" inputmode="decimal" step="0.5" aria-label="Kg serie ${j + 1}" data-field="kg" data-i="${i}" data-j="${j}" value="${esc(s.kg)}"></td>
@@ -737,7 +739,24 @@ function viewAltro() {
     <button class="btn danger" data-act="reset">Cancella tutti i dati</button></section>`;
 }
 
-const VIEWS = { oggi: viewOggi, allena: viewAllena, diario: viewDiario, storico: viewStorico, schede: viewSchede, scheda: viewScheda, esercizi: viewEsercizi, altro: viewAltro };
+function viewSkill() {
+  const best = bestByEx(db.sessions);
+  return `<section class="card" style="--i:0"><h2>Skill calisthenics</h2>
+    <p class="muted">Ogni skill è un percorso a gradini. Sblocchi il gradino quando in una serie raggiungi l'obiettivo (ripetizioni o secondi). Lo calcolo dai tuoi allenamenti; se lo sapevi già fare, toccalo per segnarlo.</p></section>
+  ${SKILLS.map((sk, n) => {
+    const { done, auto } = skillLevel(sk, best, db.skills[sk.id] ?? -1), cur = Math.min(done + 1, sk.levels.length - 1), l = sk.levels[cur], e = exById(l.ex), unit = e.mode === 'time' ? 's' : 'rip.';
+    const pct = done >= sk.levels.length - 1 ? 100 : Math.min(100, Math.round(((best[l.ex] || 0) / l.n) * 100));
+    return `<section class="card skill" style="--i:${n + 1}"><div class="ex-head"><h2>${esc(sk.name)}</h2><span class="pill">${done + 1}/${sk.levels.length}</span></div>
+      <ol class="steps">${sk.levels.map((lv, i) => `<li><button class="step ${i <= done ? 'done' : i === done + 1 ? 'now' : ''}" data-act="skill-set" data-s="${sk.id}" data-i="${i}" aria-pressed="${i <= done}" aria-label="${esc(exById(lv.ex).name)}, obiettivo ${lv.n} ${exById(lv.ex).mode === 'time' ? 'secondi' : 'ripetizioni'}${i <= done ? ', raggiunto' : ''}"><b>${i <= done ? ic('check') : i + 1}</b><span>${esc(exById(lv.ex).name)}</span><small>${lv.n}${exById(lv.ex).mode === 'time' ? ' s' : ' rip.'}</small></button></li>`).join('')}</ol>
+      ${done >= sk.levels.length - 1 ? '<p class="up"><b>Skill completata.</b></p>' : `<p class="muted">Prossimo: <b>${esc(e.name)}</b> · il tuo meglio ${best[l.ex] || 0} / ${l.n} ${unit}</p><div class="bar"><i style="width:${pct}%"></i></div>`}
+      <button class="btn" data-act="skill-train" data-s="${sk.id}">${ic('plus')} Allenati su ${esc(e.name)}</button></section>`;
+  }).join('')}
+  <section class="card" style="--i:13"><h2>Schede pronte</h2><p class="muted">Routine a corpo libero da aggiungere alle tue schede. Le tenute sono in secondi.</p>
+    <ul class="plain">${CALI_PLANS.map((p, i) => `<li class="lib"><span><b>${esc(p.name)}</b><span class="muted"> · ${p.items.length} esercizi</span></span><button class="btn sm" data-act="cali-add" data-i="${i}">Aggiungi</button></li>`).join('')}</ul></section>
+  <a class="btn" href="#schede">← Schede</a>`;
+}
+
+const VIEWS = { skill: viewSkill, oggi: viewOggi, allena: viewAllena, diario: viewDiario, storico: viewStorico, schede: viewSchede, scheda: viewScheda, esercizi: viewEsercizi, altro: viewAltro };
 
 function render() {
   const r = route();
@@ -1083,6 +1102,16 @@ const ACTIONS = {
       rows.push([new Date(s.end).toISOString(), s.name, exById(it.ex).name, j + 1, x.type || 'normale', x.kg, x.reps, x.rpe, x.auto ? 'si' : 'no']));
     download(rows.map(r => r.map(q).join(',')).join('\n'), 'csv', 'text/csv');
   },
+  'skill-set': b => {
+    const id = b.dataset.s, i = +b.dataset.i, cur = db.skills[id] ?? -1;
+    db.skills[id] = cur === i ? i - 1 : i; save(); render();
+  },
+  'skill-train': b => {
+    const sk = SKILLS.find(x => x.id === b.dataset.s), { done } = skillLevel(sk, bestByEx(db.sessions), db.skills[sk.id] ?? -1);
+    const l = sk.levels[Math.min(done + 1, sk.levels.length - 1)], timed = exById(l.ex).mode === 'time';
+    startFrom({ name: sk.name, items: [{ ex: l.ex, sets: timed ? 5 : 4, reps: Math.max(1, Math.round(l.n * 0.7)) }] });
+  },
+  'cali-add': b => { const p = CALI_PLANS[+b.dataset.i]; db.templates.push({ id: uid(), name: p.name, items: p.items.map(([ex, sets, reps]) => ({ ex, sets, reps, ss: false })) }); save(); toast('Scheda aggiunta alle tue schede'); },
   'log-weight': () => {
     const v = +$('#w-in').value;
     if (!(v >= 30 && v <= 250)) return toast('Inserisci un peso tra 30 e 250 kg');

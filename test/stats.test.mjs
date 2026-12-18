@@ -64,3 +64,12 @@ test('trend: gain and stall', () => {
   assert.equal(trend(H(30, 40, 35, 38, 36)).stalled, true);
   assert.equal(trend(H(30, 32, 34, 36)).stalled, false);
 });
+
+import { bestByEx, skillLevel } from '../stats.js';
+test('skillLevel: logs and manual marks', () => {
+  const sk = { levels: [{ ex: 'a', n: 10 }, { ex: 'b', n: 8 }, { ex: 'c', n: 5 }] };
+  const best = bestByEx([{ end: 1, items: [{ ex: 'a', sets: [{ reps: 12 }, { reps: 3, type: 'riscaldamento' }] }, { ex: 'b', sets: [{ reps: 6 }] }] }]);
+  assert.deepEqual(skillLevel(sk, best), { auto: 0, done: 0 });
+  assert.equal(skillLevel(sk, best, 2).done, 2);
+  assert.equal(skillLevel(sk, {}).done, -1);
+});

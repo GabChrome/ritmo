@@ -61,9 +61,92 @@ const RAW = [
   ['hollow', 'Hollow hold', 'corpo libero', 'addome'],
   ['wall-sit', 'Wall sit', 'corpo libero', 'quadricipiti', 'glutei'],
   ['dead-hang', 'Dead hang', 'corpo libero', 'schiena', 'bicipiti'],
+  // calisthenics: tirate
+  ['trazioni-chin', 'Trazioni presa supina', 'corpo libero', 'schiena', 'bicipiti'],
+  ['trazioni-larghe', 'Trazioni larghe', 'corpo libero', 'schiena', 'bicipiti'],
+  ['trazioni-archer', 'Trazioni archer', 'corpo libero', 'schiena', 'bicipiti'],
+  ['trazioni-petto', 'Trazioni petto alla sbarra', 'corpo libero', 'schiena', 'bicipiti', 'spalle'],
+  ['rematore-inverso', 'Rematore inverso (australian row)', 'corpo libero', 'schiena', 'bicipiti'],
+  ['muscle-up-neg', 'Muscle-up negativo', 'corpo libero', 'schiena', 'tricipiti', 'petto'],
+  ['muscle-up', 'Muscle-up alla sbarra', 'corpo libero', 'schiena', 'tricipiti', 'petto', 'bicipiti'],
+  ['skin-the-cat', 'Skin the cat', 'corpo libero', 'schiena', 'spalle', 'addome'],
+  ['hanging-leg-raise', 'Raise gambe alla sbarra', 'corpo libero', 'addome', 'schiena'],
+  ['toes-to-bar', 'Toes to bar', 'corpo libero', 'addome', 'schiena'],
+  ['dragon-flag-tuck', 'Dragon flag raccolto', 'corpo libero', 'addome', 'schiena'],
+  ['dragon-flag', 'Dragon flag', 'corpo libero', 'addome', 'schiena'],
+  // calisthenics: spinte
+  ['piegamenti-diamante', 'Piegamenti diamante', 'corpo libero', 'tricipiti', 'petto'],
+  ['piegamenti-archer', 'Piegamenti archer', 'corpo libero', 'petto', 'tricipiti', 'spalle'],
+  ['piegamenti-pseudo', 'Piegamenti pseudo planche', 'corpo libero', 'spalle', 'petto', 'tricipiti'],
+  ['piegamenti-un-braccio', 'Piegamenti a un braccio', 'corpo libero', 'petto', 'tricipiti', 'addome'],
+  ['piegamenti-esplosivi', 'Piegamenti esplosivi', 'corpo libero', 'petto', 'tricipiti'],
+  ['pike-elevato', 'Piegamenti pike con piedi rialzati', 'corpo libero', 'spalle', 'tricipiti'],
+  ['hspu-neg', 'Handstand push-up negativo al muro', 'corpo libero', 'spalle', 'tricipiti'],
+  ['hspu', 'Handstand push-up al muro', 'corpo libero', 'spalle', 'tricipiti'],
+  ['dip-panca', 'Dip su panca', 'corpo libero', 'tricipiti', 'petto'],
+  // calisthenics: tenute e skill
+  ['planche-lean', 'Planche lean', 'corpo libero', 'spalle', 'petto', 'addome'],
+  ['tuck-planche', 'Tuck planche', 'corpo libero', 'spalle', 'petto', 'addome'],
+  ['adv-tuck-planche', 'Advanced tuck planche', 'corpo libero', 'spalle', 'petto', 'addome'],
+  ['straddle-planche', 'Straddle planche', 'corpo libero', 'spalle', 'petto', 'addome'],
+  ['full-planche', 'Planche completa', 'corpo libero', 'spalle', 'petto', 'addome'],
+  ['tuck-fl', 'Tuck front lever', 'corpo libero', 'schiena', 'addome', 'bicipiti'],
+  ['adv-tuck-fl', 'Advanced tuck front lever', 'corpo libero', 'schiena', 'addome', 'bicipiti'],
+  ['straddle-fl', 'Straddle front lever', 'corpo libero', 'schiena', 'addome', 'bicipiti'],
+  ['full-fl', 'Front lever completo', 'corpo libero', 'schiena', 'addome', 'bicipiti'],
+  ['tuck-bl', 'Tuck back lever', 'corpo libero', 'schiena', 'spalle', 'bicipiti'],
+  ['adv-tuck-bl', 'Advanced tuck back lever', 'corpo libero', 'schiena', 'spalle', 'bicipiti'],
+  ['straddle-bl', 'Straddle back lever', 'corpo libero', 'schiena', 'spalle', 'bicipiti'],
+  ['full-bl', 'Back lever completo', 'corpo libero', 'schiena', 'spalle', 'bicipiti'],
+  ['flag-tuck', 'Human flag raccolta', 'corpo libero', 'addome', 'spalle', 'schiena'],
+  ['flag-straddle', 'Human flag a gambe divaricate', 'corpo libero', 'addome', 'spalle', 'schiena'],
+  ['human-flag', 'Human flag', 'corpo libero', 'addome', 'spalle', 'schiena'],
+  ['l-sit-raccolto', 'L-sit a gambe piegate', 'corpo libero', 'addome', 'tricipiti'],
+  ['l-sit', 'L-sit', 'corpo libero', 'addome', 'tricipiti', 'quadricipiti'],
+  ['v-sit', 'V-sit', 'corpo libero', 'addome', 'tricipiti', 'quadricipiti'],
+  ['frog-stand', 'Frog stand', 'corpo libero', 'spalle', 'tricipiti', 'addome'],
+  ['handstand-muro', 'Verticale al muro', 'corpo libero', 'spalle', 'tricipiti', 'addome'],
+  ['handstand', 'Verticale libera', 'corpo libero', 'spalle', 'tricipiti', 'addome'],
+  // calisthenics: gambe
+  ['pistol-assistito', 'Pistol squat assistito', 'corpo libero', 'quadricipiti', 'glutei'],
+  ['pistol', 'Pistol squat', 'corpo libero', 'quadricipiti', 'glutei', 'addome'],
+  ['shrimp', 'Shrimp squat', 'corpo libero', 'quadricipiti', 'glutei'],
+  ['cossack', 'Cossack squat', 'corpo libero', 'quadricipiti', 'glutei', 'femorali'],
+  ['squat-salto', 'Squat con salto', 'corpo libero', 'quadricipiti', 'glutei', 'polpacci'],
+  ['affondi-libero', 'Affondi a corpo libero', 'corpo libero', 'quadricipiti', 'glutei'],
+  ['nordic-curl', 'Nordic curl', 'corpo libero', 'femorali', 'glutei'],
+  ['superman', 'Superman', 'corpo libero', 'schiena', 'glutei'],
 ];
 
-// Exercises measured in seconds instead of reps.
-const TIMED = new Set(['plank', 'plank-laterale', 'hollow', 'wall-sit', 'dead-hang']);
 
-export const EXERCISES = RAW.map(([id, name, eq, ...muscles]) => ({ id, name, eq, muscles, mode: TIMED.has(id) ? 'time' : 'reps' }));
+// Exercises measured in seconds instead of reps.
+const TIMED = new Set(['plank', 'plank-laterale', 'hollow', 'wall-sit', 'dead-hang', 'planche-lean', 'tuck-planche', 'adv-tuck-planche', 'straddle-planche', 'full-planche',
+  'tuck-fl', 'adv-tuck-fl', 'straddle-fl', 'full-fl', 'tuck-bl', 'adv-tuck-bl', 'straddle-bl', 'full-bl', 'flag-tuck', 'flag-straddle', 'human-flag',
+  'l-sit-raccolto', 'l-sit', 'v-sit', 'frog-stand', 'handstand-muro', 'handstand']);
+// Hard static skills: left out of the automatic generator unless the level is advanced.
+const SKILL_EX = new Set(['adv-tuck-planche', 'straddle-planche', 'full-planche', 'adv-tuck-fl', 'straddle-fl', 'full-fl', 'adv-tuck-bl', 'straddle-bl', 'full-bl', 'flag-straddle', 'human-flag', 'v-sit', 'handstand', 'muscle-up', 'piegamenti-un-braccio', 'dragon-flag', 'pistol', 'hspu', 'muscle-up-neg', 'tuck-planche', 'tuck-fl', 'tuck-bl', 'flag-tuck', 'hspu-neg', 'dragon-flag-tuck', 'skin-the-cat', 'frog-stand', 'handstand-muro', 'piegamenti-archer', 'piegamenti-pseudo', 'nordic-curl', 'pistol-assistito', 'trazioni-archer']);
+
+export const EXERCISES = RAW.map(([id, name, eq, ...muscles]) => ({ id, name, eq, muscles, mode: TIMED.has(id) ? 'time' : 'reps', skill: SKILL_EX.has(id) }));
+
+// Skill paths: each step is an exercise and the best single set (reps, or seconds for holds) that unlocks the next step.
+export const SKILLS = [
+  { id: 'muscle-up', name: 'Muscle-up', levels: [{ ex: 'trazioni', n: 10 }, { ex: 'trazioni-petto', n: 8 }, { ex: 'muscle-up-neg', n: 5 }, { ex: 'muscle-up', n: 3 }] },
+  { id: 'handstand', name: 'Verticale', levels: [{ ex: 'frog-stand', n: 20 }, { ex: 'handstand-muro', n: 30 }, { ex: 'handstand', n: 10 }, { ex: 'handstand', n: 30 }] },
+  { id: 'hspu', name: 'Handstand push-up', levels: [{ ex: 'pike-pushup', n: 12 }, { ex: 'pike-elevato', n: 10 }, { ex: 'hspu-neg', n: 5 }, { ex: 'hspu', n: 5 }] },
+  { id: 'planche', name: 'Planche', levels: [{ ex: 'planche-lean', n: 20 }, { ex: 'tuck-planche', n: 10 }, { ex: 'adv-tuck-planche', n: 10 }, { ex: 'straddle-planche', n: 8 }, { ex: 'full-planche', n: 5 }] },
+  { id: 'front-lever', name: 'Front lever', levels: [{ ex: 'tuck-fl', n: 10 }, { ex: 'adv-tuck-fl', n: 10 }, { ex: 'straddle-fl', n: 8 }, { ex: 'full-fl', n: 5 }] },
+  { id: 'back-lever', name: 'Back lever', levels: [{ ex: 'skin-the-cat', n: 5 }, { ex: 'tuck-bl', n: 10 }, { ex: 'adv-tuck-bl', n: 10 }, { ex: 'straddle-bl', n: 8 }, { ex: 'full-bl', n: 5 }] },
+  { id: 'human-flag', name: 'Human flag', levels: [{ ex: 'plank-laterale', n: 40 }, { ex: 'flag-tuck', n: 8 }, { ex: 'flag-straddle', n: 8 }, { ex: 'human-flag', n: 5 }] },
+  { id: 'l-sit', name: 'L-sit e V-sit', levels: [{ ex: 'l-sit-raccolto', n: 20 }, { ex: 'l-sit', n: 20 }, { ex: 'v-sit', n: 10 }] },
+  { id: 'pistol', name: 'Pistol squat', levels: [{ ex: 'squat-libero', n: 25 }, { ex: 'pistol-assistito', n: 8 }, { ex: 'pistol', n: 5 }] },
+  { id: 'dragon-flag', name: 'Dragon flag', levels: [{ ex: 'hollow', n: 40 }, { ex: 'dragon-flag-tuck', n: 8 }, { ex: 'dragon-flag', n: 5 }] },
+  { id: 'one-arm-pushup', name: 'Piegamenti a un braccio', levels: [{ ex: 'piegamenti', n: 25 }, { ex: 'piegamenti-archer', n: 8 }, { ex: 'piegamenti-un-braccio', n: 5 }] },
+];
+
+// Ready-made calisthenics routines (reps, or seconds for holds).
+export const CALI_PLANS = [
+  { name: 'Calisthenics · Push', items: [['piegamenti', 4, 12], ['dip', 4, 8], ['pike-pushup', 3, 8], ['piegamenti-diamante', 3, 10], ['planche-lean', 3, 15], ['plank', 3, 40]] },
+  { name: 'Calisthenics · Pull', items: [['trazioni', 5, 6], ['rematore-inverso', 4, 10], ['trazioni-chin', 3, 6], ['dead-hang', 3, 30], ['tuck-fl', 4, 8], ['hanging-leg-raise', 3, 10]] },
+  { name: 'Calisthenics · Gambe e core', items: [['squat-libero', 4, 20], ['affondi-libero', 3, 12], ['pistol-assistito', 3, 5], ['ponte-glutei', 3, 15], ['calf-libero', 4, 20], ['l-sit-raccolto', 4, 12], ['hollow', 3, 30]] },
+  { name: 'Calisthenics · Skill', items: [['handstand-muro', 5, 20], ['tuck-planche', 5, 8], ['tuck-fl', 5, 8], ['l-sit-raccolto', 5, 12], ['muscle-up-neg', 4, 3]] },
+];

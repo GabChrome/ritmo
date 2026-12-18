@@ -143,3 +143,17 @@ export function trend(h) {
   const stalled = h.length >= 4 && Math.max(...h.slice(-3).map(x => x.score)) <= Math.max(...h.slice(0, -3).map(x => x.score));
   return { pct, stalled, days: (h.at(-1).t - h[0].t) / 864e5 };
 }
+
+// Best single set per exercise (reps, or seconds for holds) across all sessions.
+export function bestByEx(sessions) {
+  const m = {};
+  for (const s of sessions) for (const it of s.items) for (const x of workSets(it)) { const v = +x.reps || 0; if (v > (m[it.ex] || 0)) m[it.ex] = v; }
+  return m;
+}
+
+// Highest reached step of a skill path: the best of what the logs prove and what you marked by hand (-1 = none yet).
+export function skillLevel(skill, best, manual = -1) {
+  let auto = -1;
+  skill.levels.forEach((l, i) => { if ((best[l.ex] || 0) >= l.n) auto = i; });
+  return { auto, done: Math.max(auto, manual) };
+}

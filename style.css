@@ -378,7 +378,7 @@ html.vt-soft::view-transition-new(root) { animation: .32s var(--ease) both vt-fa
   body { padding: 0 0 40px 116px; }
   header { max-width: 1080px; padding: 26px 32px 6px; }
   main { max-width: 1080px; padding: 10px 32px 60px; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
-  main[data-view=diario], main[data-view=allena], main[data-view=scheda], main[data-view=esercizi] { max-width: 780px; grid-template-columns: minmax(0, 1fr); }
+  main[data-view=diario], main[data-view=skill], main[data-view=allena], main[data-view=scheda], main[data-view=esercizi] { max-width: 780px; grid-template-columns: minmax(0, 1fr); }
   main[data-view=storico] > .tiles, main[data-view=schede] > .span2 { grid-column: 1 / -1; }
   main[data-view=oggi] > .hero { grid-row: span 3; }
   nav { left: 18px; top: 18px; bottom: 18px; transform: none; width: 84px; flex-direction: column; justify-content: center; gap: 8px; border-radius: 28px; padding: 12px 6px; }
@@ -404,3 +404,15 @@ html.vt-soft::view-transition-new(root) { animation: .32s var(--ease) both vt-fa
 .pgrid { stroke: var(--line); stroke-width: 1; }
 .prog-log { margin-top: 6px; }
 .chips + .kpis { margin-top: 12px; }
+
+/* calisthenics skills */
+.steps { list-style: none; margin: 8px 0 12px; padding: 0; display: grid; gap: 6px; }
+.step { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 30px 1fr auto; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border-radius: 14px; border: 1px solid var(--line); cursor: pointer; color: var(--muted); transition: background-color .25s, border-color .25s, transform .2s var(--ease); }
+.step:active { transform: scale(.98); }
+.step:focus-visible { outline: 2px solid var(--accent); }
+.step b { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line-2); font-size: .8rem; }
+.step span { font-weight: 650; }
+.step small { font-variant-numeric: tabular-nums; }
+.step.done { color: var(--text); border-color: rgba(198,244,50,.35); background: rgba(198,244,50,.08); }
+.step.done b { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.step.now { color: var(--text); border-color: var(--accent); }
