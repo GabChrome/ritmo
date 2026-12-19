@@ -1,6 +1,6 @@
 import { createRepCounter } from './reps.js';
 import { EXERCISES, MUSCLES, EQUIPMENT, GEAR, LOADED, SKILLS, CALI_PLANS, nextStep } from './data.js';
-import { advise, overview, bests, isRecord, parseLoads } from './coach.js';
+import { advise, overview, bests, isRecord, parseLoads, restFor } from './coach.js';
 import { GROUPS, e1rm, isWork, workSets, volume, weekStart, streak, weeklyVolume, prs, totals, groupLoad, bestByEx, skillLevel, exerciseHistory, trend, recoveryInfo, recovery as calcRecovery } from './stats.js';
 import { bodySVG } from './body.js';
 import { parsePlan, matchExercise } from './plan.js';
@@ -12,7 +12,7 @@ import { api, mergeSessions, mergeKv } from './sync.js';
 let auth = JSON.parse(localStorage.getItem('ritmo.auth') || 'null');
 const storageKey = () => (auth ? `ritmo.v1.${auth.user.email}` : 'ritmo.v1');
 const DEFAULTS = {
-  settings: { goal: 'ipertrofia', level: 'intermedio', minutes: 45, equipment: [...EQUIPMENT], rest: 90, sensitivity: 1.2, weeklyGoal: 3, increment: 2.5, bodyKg: 75, heightCm: 0, theme: 'auto', apiKey: '', place: 'palestra', places: null, holdPrep: 5 },
+  settings: { goal: 'ipertrofia', level: 'intermedio', minutes: 45, equipment: [...EQUIPMENT], rest: 90, sensitivity: 1.2, weeklyGoal: 3, increment: 2.5, bodyKg: 75, heightCm: 0, theme: 'auto', apiKey: '', place: 'palestra', places: null, holdPrep: 5, restMode: 'auto', restBy: {} },
   templates: [], sessions: [], active: null, custom: [], weights: [], skills: {}, folders: [],
   tomb: [], kvAt: {}, kvSnap: {}, // cloud sync bookkeeping
 };
@@ -23,7 +23,7 @@ const setShort = (s, j) => SET_TYPES.find(t => t[0] === (s.type || 'normale'))?.
 const RPE = ['', 6, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const APP_VERSION = '2026-12-19 · cronometro e peso corporeo';
+const APP_VERSION = '2026-12-19 · recuperi';
 let db = load();
 const applyTheme = () => { const t = db.settings.theme; if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.dataset.theme = t; };
 applyTheme();
@@ -129,7 +129,7 @@ function addSet(i, reps, auto = false, kg) {
   const it = db.active.items[i], prev = it.sets.at(-1);
   it.sets.push({ kg: kg ?? prev?.kg ?? it.target.kg ?? '', reps: reps ?? prev?.reps ?? it.target.reps, km: prev?.km ?? '', type: 'normale', rpe: '', auto });
   save(); render(); cheerRecord(i, it.sets.length - 1, false);
-  if (!it.ss && !db.active.past) startRest(); // inside a superset, rest only after the last exercise of the group
+  if (!it.ss && !db.active.past) startRest(it.ex); // inside a superset, rest only after the last exercise of the group
 }
 
 const toTpl = items => items.map(it => ('target' in it ? { ex: it.ex, sets: workSets(it).length || it.target.sets, reps: it.target.reps, ss: !!it.ss } : it));
@@ -636,6 +636,7 @@ function exCard(it, i) {
     <div class="ex-head"><button class="ex-name" data-act="info" data-id="${esc(e.id)}">${esc(e.name)}<span class="muted">${esc(e.eq)} · ${e.muscles.map(esc).join(', ')}</span></button>
       <button class="icon" data-act="rm-ex" data-i="${i}" aria-label="Rimuovi ${esc(e.name)}">${ic('x')}</button></div>
     <p class="target">Obiettivo <b>${it.target.sets}×${it.target.reps}${e.mode === 'reps' ? '' : ' ' + unitOf(e)}</b>${it.target.kg ? ` · <b>${it.target.kg} kg</b>` : ''}</p>
+    ${e.mode === 'cardio' ? '' : `<label class="rest-edit">Recupero <input type="number" inputmode="numeric" min="0" step="15" placeholder="${restOf(e)}" data-restby="${esc(e.id)}" value="${db.settings.restBy?.[e.id] ?? ''}" aria-label="Recupero in secondi per ${esc(e.name)}"> s <span class="muted">${db.settings.restBy?.[e.id] != null ? 'tuo' : db.settings.restMode === 'fisso' ? 'fisso' : 'automatico'}</span></label>`}
     ${bodyLoadOf(e) ? `<p class="muted">Muovi circa ${bodyLoadOf(e)} kg del tuo peso (${db.settings.bodyKg} kg)${+it.sets.at(-1)?.kg ? `, più ${it.sets.at(-1).kg} kg extra = ${Math.round((bodyLoadOf(e) + +it.sets.at(-1).kg) * 10) / 10} kg` : ''}. Nel volume conta tutto.</p>` : ''}
     ${a?.text ? `<p class="hint">${ic('spark')}<span>${esc(a.text)}</span></p>` : ''}
     ${nextOk ? `<button class="btn sm accent-line" data-act="to-variant" data-i="${i}">${ic('up')} Passa a ${esc(exById(a.next).name)}</button>` : ''}
@@ -820,7 +821,8 @@ function viewAltro() {
   ${placeCard()}
   <section class="card" style="--i:0"><h2>Impostazioni</h2>
     <div class="grid2">
-      <label>Recupero tra le serie (s)<input type="number" min="0" step="5" data-setting="rest" value="${st.rest}"></label>
+      <label>Recupero tra le serie<select data-setting="restMode"><option value="auto" ${st.restMode !== 'fisso' ? 'selected' : ''}>Automatico per esercizio</option><option value="fisso" ${st.restMode === 'fisso' ? 'selected' : ''}>Sempre uguale</option></select></label>
+      <label>Recupero fisso (s)<input type="number" min="0" step="5" data-setting="rest" value="${st.rest}"></label>
       <label>Obiettivo settimanale<input type="number" min="1" max="14" data-setting="weeklyGoal" value="${st.weeklyGoal}"></label>
       <label>Tema<select data-setting="theme">${[['auto', 'Come il telefono'], ['dark', 'Scuro'], ['light', 'Chiaro']].map(([v, l]) => `<option value="${v}" ${v === st.theme ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label>Incremento carico (kg)<input type="number" min="0.5" step="0.5" data-setting="increment" value="${st.increment}"></label>
@@ -994,7 +996,7 @@ function applyVoice(text) {
   save();
   voiceMsg = `${v.ex.name}: ${v.sets > 1 ? v.sets + ' serie aggiunte' : '1 serie aggiunta'}${m === 'reps' && v.kg ? ` · ${v.kg} kg` : ''}${v.reps ? ` · ${v.reps} rip` : ''}`;
   render(); cheerRecord(i, it.sets.length - 1, false);
-  if (!it.ss && !a.past) startRest();
+  if (!it.ss && !a.past) startRest(it.ex);
 }
 function voiceListen() {
   if (listening) return listening.stop();
@@ -1006,7 +1008,10 @@ function voiceListen() {
   r.onend = () => { listening = null; text ? applyVoice(text) : render(); };
   r.start(); navigator.vibrate?.(20); render();
 }
-function startRest() { restTotal = db.settings.rest; restEnd = Date.now() + restTotal * 1000; tick(); }
+// Rest for one exercise: your own value for it, else the automatic one by muscle (or the fixed default).
+const restOf = e => db.settings.restBy?.[e.id] ?? (db.settings.restMode === 'fisso' ? db.settings.rest : restFor(e));
+function startRest(exId) {
+  const e = exId && exById(exId); restTotal = e ? restOf(e) : db.settings.rest; if (!restTotal) return; restEnd = Date.now() + restTotal * 1000; tick(); }
 function tick() {
   const bar = $('#rest'), left = (restEnd - Date.now()) / 1000;
   bar.hidden = !restEnd;
@@ -1394,6 +1399,10 @@ document.addEventListener('change', e => {
     const v = t.dataset.past === 'at' ? new Date(t.value).getTime() : +t.value;
     if (Number.isFinite(v) && v > 0) db.active.past[t.dataset.past] = t.dataset.past === 'at' ? Math.min(v, Date.now()) : v;
     save();
+  } else if (t.dataset.restby) {
+    const r = { ...db.settings.restBy };
+    if (t.value === '') delete r[t.dataset.restby]; else r[t.dataset.restby] = Math.max(0, +t.value);
+    db.settings.restBy = r; save(); render();
   } else if (t.dataset.move) {
     const tpl = db.templates.find(x => x.id === t.dataset.move);
     if (t.value) tpl.folder = t.value; else delete tpl.folder;

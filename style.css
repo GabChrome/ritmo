@@ -467,3 +467,6 @@ label.move:focus-within { outline: 2px solid var(--accent); outline-offset: 2px;
 .voice .muted { min-height: 1.2em; margin: 0; }
 .voice-type { display: flex; gap: 6px; }
 .voice-type input { flex: 1; min-width: 0; }
+
+.rest-edit { display: flex; align-items: center; gap: 6px; font-size: .85rem; color: var(--muted); margin: 4px 0; }
+.rest-edit input { width: 4.5rem; padding: 6px 8px; min-height: 36px; }

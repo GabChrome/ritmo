@@ -150,3 +150,14 @@ export function isRecord(set, b, mode = 'reps') {
   if (mode === 'reps' && +set.kg > 0) return +set.kg > b.kg || (b.e1rm > 0 && e1rm(set) > b.e1rm + 0.05);
   return (+set.kg || 0) >= b.kg && +set.reps > b.reps;
 }
+
+// Suggested rest between sets (seconds): big muscles and hard skills need longer, small muscles and core less.
+const REST_BY_MUSCLE = { petto: 150, schiena: 150, quadricipiti: 165, glutei: 150, femorali: 150, spalle: 120, bicipiti: 90, tricipiti: 90, avambracci: 60, addome: 60, polpacci: 60 };
+export function restFor(e) {
+  if (e.mode === 'cardio') return 0;
+  if (e.skill) return 180; // hard skills and isometric holds are neurally taxing
+  let r = REST_BY_MUSCLE[e.muscles?.[0]] ?? 90;
+  if (e.mode === 'time') return Math.min(r, 90);
+  if (e.muscles?.length === 1 && r >= 150) r -= 30; // an isolation lift on a big muscle
+  return r;
+}

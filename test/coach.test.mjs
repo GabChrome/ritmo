@@ -56,3 +56,14 @@ test('overview: flags push/pull imbalance', () => {
   sessions.push({ end: now - 2 * DAY, items: [{ ex: 's', sets: [set(40, 10)] }] });
   assert.ok(overview(sessions, ex, { now }).some(x => x.text.startsWith('Spingi molto')));
 });
+
+import { restFor } from '../coach.js';
+import { EXERCISES as EX2 } from '../data.js';
+test('rest scales with muscle size and skill', () => {
+  const r = id => restFor(EX2.find(e => e.id === id));
+  assert.ok(r('panca-piana') >= 150 && r('panca-piana') <= 180);
+  assert.ok(r('curl-man') >= 90 && r('curl-man') <= 120 || r('curl-man') === 90);
+  assert.ok(r('crunch') <= 90);
+  assert.equal(r('corsa'), 0);
+  assert.ok(r('full-fl') >= r('panca-piana'));
+});
