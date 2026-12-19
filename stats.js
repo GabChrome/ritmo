@@ -2,7 +2,10 @@
 export const e1rm = s => (+s.kg || 0) * (1 + (+s.reps || 0) / 30); // Epley
 export const isWork = s => s.type !== 'riscaldamento';
 export const workSets = it => it.sets.filter(isWork);
-export const volume = session => session.items.reduce((v, it) => v + workSets(it).reduce((a, s) => a + (+s.kg || 0) * (+s.reps || 0), 0), 0);
+// kg of body weight an exercise moves (0 for loaded exercises); set by the app from the profile weight.
+let bodyLoad = () => 0;
+export const setBodyLoad = f => { bodyLoad = f; };
+export const volume = session => session.items.reduce((v, it) => v + workSets(it).reduce((a, s) => a + ((+s.kg || 0) + bodyLoad(it.ex)) * (+s.reps || 0), 0), 0);
 
 export function weekStart(t) {
   const d = new Date(t);

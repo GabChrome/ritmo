@@ -5,6 +5,7 @@ import { GROUPS, e1rm, isWork, workSets, volume, weekStart, streak, weeklyVolume
 import { bodySVG } from './body.js';
 import { parsePlan, matchExercise } from './plan.js';
 import { parseVoice } from './voice.js';
+import { setBodyLoad } from './stats.js';
 import { api, mergeSessions, mergeKv } from './sync.js';
 
 // Signed-in users get their own local cache; signed-out use stays on the plain key.
@@ -22,7 +23,7 @@ const setShort = (s, j) => SET_TYPES.find(t => t[0] === (s.type || 'normale'))?.
 const RPE = ['', 6, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const APP_VERSION = '2026-12-19 · voce';
+const APP_VERSION = '2026-12-19 · cronometro e peso corporeo';
 let db = load();
 const applyTheme = () => { const t = db.settings.theme; if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.dataset.theme = t; };
 applyTheme();
@@ -51,6 +52,12 @@ function pushTpl(t) {
 const uid = () => Math.random().toString(36).slice(2, 10);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = s => document.querySelector(s);
+// Share of body weight moved by a bodyweight exercise (rough, from biomechanics tables); 0 = not counted.
+const BW_SHARE = [[/^(trazioni|muscle-up|dip$|dip-deficit|hspu|piegamenti-un-braccio)/, 1], [/^(pistol|shrimp)/, .85], [/^piegamenti-pike$|^pike-elevato/, .85], [/^pike-pushup/, .7],
+  [/^(squat-libero|affondi-libero|cossack|squat-salto)/, .7], [/^(rematore-inverso|archer-row)/, .6], [/^dip-panca/, .55], [/^(piegamenti|typewriter)/, .65]];
+const bwShare = e => (e.mode === 'reps' && BW_SHARE.find(([re]) => re.test(e.id))?.[1]) || 0;
+const bodyLoadOf = e => Math.round(bwShare(e) * (+db.settings.bodyKg || 0) * 10) / 10;
+setBodyLoad(id => { const e = exById(id); return e ? bodyLoadOf(e) : 0; });
 const allEx = () => [...EXERCISES, ...db.custom];
 const exById = id => allEx().find(e => e.id === id) || { id, name: id, eq: '', muscles: [], mode: 'reps' };
 const fmtDate = t => new Date(t).toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
@@ -108,7 +115,7 @@ function newItem(ex, sets, reps) {
 function startFrom(tpl, past = null) {
   if (!tpl) return;
   if (db.active && !confirm('C\'è già un allenamento in corso. Sostituirlo?')) return;
-  db.active = { id: uid(), name: tpl.name, tplId: tpl.id || null, start: Date.now(), past, items: tpl.items.map(x => ({ ...newItem(x.ex, x.sets, x.reps), ss: !!x.ss })) };
+  db.active = { id: uid(), name: tpl.name, tplId: tpl.id || null, start: null, acc: 0, past, items: tpl.items.map(x => ({ ...newItem(x.ex, x.sets, x.reps), ss: !!x.ss })) };
   save(); go('allena');
 }
 
@@ -134,11 +141,14 @@ function saveTemplate(items, name) {
   save(); render(); toast('Scheda salvata');
 }
 
+// The workout clock runs only between Inizia and Pausa; acc holds the time of earlier runs.
+const elapsedMs = a => (a.acc || 0) + (a.start ? Date.now() - a.start : 0);
 function finish() {
   const a = db.active;
   a.items = a.items.filter(it => it.sets.length);
   if (!a.items.length) return alert('Nessuna serie registrata: niente da salvare.');
   const s = { ...a, end: Date.now() };
+  s.start = s.end - Math.max(elapsedMs(a), 6e4); delete s.acc;
   if (a.past) { s.start = a.past.at; s.end = a.past.at + Math.max(1, a.past.min) * 6e4; delete s.past; }
   s.prs = prs(db.sessions.filter(x => x.end < s.end), s);
   db.sessions.push(s);
@@ -626,6 +636,7 @@ function exCard(it, i) {
     <div class="ex-head"><button class="ex-name" data-act="info" data-id="${esc(e.id)}">${esc(e.name)}<span class="muted">${esc(e.eq)} · ${e.muscles.map(esc).join(', ')}</span></button>
       <button class="icon" data-act="rm-ex" data-i="${i}" aria-label="Rimuovi ${esc(e.name)}">${ic('x')}</button></div>
     <p class="target">Obiettivo <b>${it.target.sets}×${it.target.reps}${e.mode === 'reps' ? '' : ' ' + unitOf(e)}</b>${it.target.kg ? ` · <b>${it.target.kg} kg</b>` : ''}</p>
+    ${bodyLoadOf(e) ? `<p class="muted">Muovi circa ${bodyLoadOf(e)} kg del tuo peso (${db.settings.bodyKg} kg)${+it.sets.at(-1)?.kg ? `, più ${it.sets.at(-1).kg} kg extra = ${Math.round((bodyLoadOf(e) + +it.sets.at(-1).kg) * 10) / 10} kg` : ''}. Nel volume conta tutto.</p>` : ''}
     ${a?.text ? `<p class="hint">${ic('spark')}<span>${esc(a.text)}</span></p>` : ''}
     ${nextOk ? `<button class="btn sm accent-line" data-act="to-variant" data-i="${i}">${ic('up')} Passa a ${esc(exById(a.next).name)}</button>` : ''}
     ${it.sets.length ? `<table><thead><tr><th>Serie</th><th>${cardio ? 'Km' : e.eq === 'corpo libero' ? 'Kg extra' : 'Kg'}</th><th>${timed ? 'Sec' : cardio ? 'Min' : 'Rip.'}</th><th>RPE</th><th></th></tr></thead><tbody>
@@ -662,7 +673,9 @@ function viewAllena() {
     ? `<div class="session-head"><h2>${esc(a.name)} <span class="tag">passato</span></h2></div>
       <div class="grid2"><label>Data e ora<input type="datetime-local" data-past="at" value="${toLocalInput(a.past.at)}" max="${toLocalInput(Date.now())}"></label>
       <label>Durata (min)<input type="number" min="1" max="600" data-past="min" value="${a.past.min}"></label></div>`
-    : `<div class="session-head"><h2>${esc(a.name)}</h2><span id="elapsed" class="pill"></span></div>`;
+    : `<div class="session-head"><h2>${esc(a.name)}</h2><span id="elapsed" class="pill"></span>
+      <button class="btn sm ${a.start ? '' : 'primary'}" data-act="clock">${a.start ? 'Pausa' : a.acc ? 'Riprendi' : 'Inizia'}</button></div>
+      ${!a.start && !a.acc ? '<p class="muted">Il cronometro parte quando premi Inizia: intanto guarda gli esercizi e prepara l\'attrezzatura.</p>' : ''}`;
   return `${head}
   <div class="live"><div><b>${sets}</b><span>serie</span></div><div><b>${fmtNum(volume(a))}</b><span>kg volume</span></div><div><b>${a.items.length}</b><span>esercizi</span></div></div>
   ${html}
@@ -1003,7 +1016,7 @@ function tick() {
     bar.style.setProperty('--k', Math.max(0, left / restTotal));
   }
   const el = $('#elapsed'), lt = $('#live-time');
-  if (db.active) { const t = mmss((Date.now() - db.active.start) / 1000); if (el) el.textContent = t; if (lt) lt.textContent = db.active.past ? '' : t; }
+  if (db.active) { const t = mmss(elapsedMs(db.active) / 1000); if (el) el.textContent = t; if (lt) lt.textContent = db.active.past ? '' : t; }
 }
 setInterval(tick, 250);
 
@@ -1148,6 +1161,11 @@ const ACTIONS = {
   },
   'start-draft': () => { const d = draft; draft = null; startFrom(d); },
   'save-draft': () => saveTemplate(draft.items, draft.name),
+  clock: () => {
+    const a = db.active;
+    if (a.start) { a.acc = elapsedMs(a); a.start = null; } else a.start = Date.now();
+    save(); render();
+  },
   'voice-mic': voiceListen,
   'voice-text': () => { const el = $('#voice-text'); applyVoice(el.value); },
   'start-empty': () => startFrom({ name: 'Allenamento libero', items: [] }),

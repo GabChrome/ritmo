@@ -23,3 +23,14 @@ test('holds use seconds, bare numbers are reps then kg', () => {
 });
 test('unknown exercise gives no match', () => assert.equal(p('4 serie di flessioni sul trampolino 10 rip').ex, null));
 test('"e mezzo"', () => assert.equal(p('trazioni trenta e mezzo chili 8 rip').kg, 30.5));
+test('English names and "alla sbarra" go to the Italian exercise', () => {
+  for (const s of ['pull up alla sbarra 5 rip', 'pull-up 5 rip', 'trazioni alla sbarra 5 rip', 'trazione 5 rip']) assert.equal(p(s).ex?.id, 'trazioni', s);
+  assert.equal(p('muscle up 3 rip').ex?.id, 'muscle-up');
+  assert.equal(p('push up 10 rip').ex?.id, 'piegamenti');
+  assert.equal(p('bench press 60 kg 8 rip').ex?.id, 'panca-piana');
+  assert.equal(p('deadlift 100 kg 5 rip').ex?.id, 'stacco');
+  assert.equal(p('romanian deadlift 60 kg 8 rip').ex?.id, 'stacco-rumeno');
+  assert.equal(p('military press 40 kg 8 rip').ex?.id, 'lento-avanti');
+  assert.equal(p('hammer curl 12 kg 10 rip').ex?.id, 'curl-martello');
+  assert.equal(p('chin up 6 rip').ex?.id, 'trazioni-chin');
+});

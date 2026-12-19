@@ -80,3 +80,12 @@ test('ready-made plans and skill paths only use known exercises', () => {
   for (const p of CALI_PLANS) for (const [ex] of p.items) assert.ok(ids.has(ex), `${p.name}: ${ex}`);
   for (const sk of SKILLS) for (const l of sk.levels) assert.ok(ids.has(l.ex), `${sk.id}: ${l.ex}`);
 });
+
+import { setBodyLoad, volume as vol2 } from '../stats.js';
+test('volume counts body weight for bodyweight exercises', () => {
+  const s = { items: [{ ex: 'dip', sets: [{ kg: 10, reps: 5 }] }, { ex: 'panca', sets: [{ kg: 50, reps: 2 }] }] };
+  assert.equal(vol2(s), 50 + 100);
+  setBodyLoad(id => (id === 'dip' ? 80 : 0));
+  assert.equal(vol2(s), 90 * 5 + 100);
+  setBodyLoad(() => 0);
+});
