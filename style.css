@@ -449,3 +449,15 @@ label.set-type:focus-within { outline: 2px solid var(--accent); outline-offset: 
 .set-cell { white-space: nowrap; }
 .pr-mark { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-left: 3px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); vertical-align: middle; }
 .pr-mark .ic { width: 11px; height: 11px; }
+
+/* scheda folders */
+.folders { margin: 4px 0 8px; }
+.folders .chip .muted { margin-left: 2px; font-size: .8em; }
+label.move { position: relative; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+label.move > span { display: inline-flex; align-items: center; gap: 4px; }
+label.move .ic { width: 14px; height: 14px; }
+label.move select { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; font-size: 16px; }
+label.move:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+.mini { align-items: center; }
+.mini label.move { font-size: .8rem; color: var(--muted); padding: 8px; min-height: 36px; border-radius: 8px; }
+.mini label.move:hover { color: var(--accent); background: rgba(198,244,50,.07); }

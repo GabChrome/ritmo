@@ -11,7 +11,7 @@ let auth = JSON.parse(localStorage.getItem('ritmo.auth') || 'null');
 const storageKey = () => (auth ? `ritmo.v1.${auth.user.email}` : 'ritmo.v1');
 const DEFAULTS = {
   settings: { goal: 'ipertrofia', level: 'intermedio', minutes: 45, equipment: [...EQUIPMENT], rest: 90, sensitivity: 1.2, weeklyGoal: 3, increment: 2.5, bodyKg: 75, heightCm: 0, theme: 'auto', apiKey: '', place: 'palestra', places: null, holdPrep: 5 },
-  templates: [], sessions: [], active: null, custom: [], weights: [], skills: {},
+  templates: [], sessions: [], active: null, custom: [], weights: [], skills: {}, folders: [],
   tomb: [], kvAt: {}, kvSnap: {}, // cloud sync bookkeeping
 };
 const SCHEME = { forza: { sets: 5, reps: 5 }, ipertrofia: { sets: 4, reps: 10 }, resistenza: { sets: 3, reps: 15 } };
@@ -21,10 +21,11 @@ const setShort = (s, j) => SET_TYPES.find(t => t[0] === (s.type || 'normale'))?.
 const RPE = ['', 6, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const APP_VERSION = '2026-12-19 · scheda 3+1';
+const APP_VERSION = '2026-12-19 · cartelle';
 let db = load();
 const applyTheme = () => { const t = db.settings.theme; if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.dataset.theme = t; };
 applyTheme();
+let folderView = 'all'; // 'all' | 'none' | folder id
 let draft = null, progEx = null, progMetric = 'kg', side = 'front';
 let picker = null;                       // { swap: index } | null
 let sensor = { idx: -1, counter: null, onMotion: null, timer: 0, mode: 'reps', secs: 0 };
@@ -41,6 +42,11 @@ function load(raw = localStorage.getItem(storageKey())) {
 }
 const persist = () => localStorage.setItem(storageKey(), JSON.stringify(db));
 const save = () => { persist(); if (auth) scheduleSync(); };
+// New schede go into the folder you are looking at (the 'dup' and 'edit' paths keep their own).
+function pushTpl(t) {
+  if (t.folder === undefined && db.folders.some(f => f.id === folderView)) t.folder = folderView;
+  db.templates.push(t);
+}
 const uid = () => Math.random().toString(36).slice(2, 10);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = s => document.querySelector(s);
@@ -123,7 +129,7 @@ const toTpl = items => items.map(it => ('target' in it ? { ex: it.ex, sets: work
 function saveTemplate(items, name) {
   name = prompt('Nome della scheda', name);
   if (!name) return;
-  db.templates.push({ id: uid(), name, items: toTpl(items) });
+  pushTpl({ id: uid(), name, items: toTpl(items) });
   save(); render(); toast('Scheda salvata');
 }
 
@@ -246,7 +252,7 @@ function body3d(colorOf, interactive = true) {
 /* ---------- account & cloud sync ---------- */
 
 let syncTimer = 0, syncing = false, syncMsg = '', invite = '', adminData = null, newInvite = '';
-const kvOf = () => ({ templates: JSON.stringify(db.templates), custom: JSON.stringify(db.custom), settings: JSON.stringify({ ...db.settings, apiKey: undefined }), weights: JSON.stringify(db.weights), skills: JSON.stringify(db.skills) });
+const kvOf = () => ({ templates: JSON.stringify(db.templates), custom: JSON.stringify(db.custom), settings: JSON.stringify({ ...db.settings, apiKey: undefined }), weights: JSON.stringify(db.weights), skills: JSON.stringify(db.skills), folders: JSON.stringify(db.folders) });
 const scheduleSync = () => { clearTimeout(syncTimer); syncTimer = setTimeout(sync, 2000); };
 const clock = () => new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
 
@@ -335,6 +341,7 @@ const ICONS = {
   trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H4a3 3 0 0 0 4 4M16 6h4a3 3 0 0 1-4 4M12 13v4M8 20h8M10 17h4"/>',
   star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   share: '<path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"/>', timer: '<circle cx="12" cy="13" r="7"/><path d="M12 9v4l2.5 1.5M9.5 3h5"/>',
   left: '<path d="M15 5l-7 7 7 7"/>', right: '<path d="M9 5l7 7-7 7"/>',
 };
@@ -421,11 +428,21 @@ function planPreview() {
   ${importResult.length > 1 ? '<button class="btn primary" data-act="plan-save-all">Salva tutte</button>' : ''}</div>`;
 }
 
+const shown = () => db.templates.filter(t => folderView === 'all' || (folderView === 'none' ? !db.folders.some(f => f.id === t.folder) : t.folder === folderView));
+function folderBar() {
+  const n = id => db.templates.filter(t => (id === 'none' ? !db.folders.some(f => f.id === t.folder) : t.folder === id)).length;
+  const chip = (id, label, count) => `<button class="chip ${folderView === id ? 'on' : ''}" data-act="folder" data-id="${id}" aria-pressed="${folderView === id}">${esc(label)} <span class="muted">${count}</span></button>`;
+  const cur = db.folders.find(f => f.id === folderView);
+  return `<div class="chips folders" role="group" aria-label="Cartelle">${chip('all', 'Tutte', db.templates.length)}${db.folders.map(f => chip(f.id, f.name, n(f.id))).join('')}${db.folders.length ? chip('none', 'Senza cartella', n('none')) : ''}<button class="chip" data-act="folder-new">${ic('plus')} Cartella</button></div>
+    ${cur ? `<div class="mini"><button data-act="folder-rename">${ic('edit')} Rinomina "${esc(cur.name)}"</button><button data-act="folder-rm">Elimina cartella</button></div>` : ''}`;
+}
+
 function viewSchede() {
   const rec = recovery(), hasKey = !!db.settings.apiKey;
   return `${incoming ? `<section class="card span2" style="--i:0"><h2>Scheda condivisa: ${esc(incoming.name)}</h2><p class="muted">${incoming.items.map(i => esc(exById(i.ex)?.name || i.ex)).join(' · ')}</p><div class="row"><button class="btn primary" data-act="incoming-save">Aggiungi alle mie schede</button><button class="btn" data-act="incoming-no">Ignora</button></div></section>` : ''}<section class="card span2" style="--i:0"><div class="ex-head"><h2>Le mie schede</h2><button class="btn primary sm" data-act="new-tpl">${ic('plus')} Nuova</button></div>
-    ${db.templates.length ? db.templates.map(t => `${tplRow(t, tplRecovery(t, rec))}<div class="mini"><button data-act="edit-tpl" data-id="${t.id}">${ic('edit')} Modifica</button><button data-act="dup-tpl" data-id="${t.id}">${ic('copy')} Duplica</button><button data-act="share-tpl" data-id="${t.id}">${ic('share')} Condividi</button><button data-act="rm-tpl" data-id="${t.id}">Elimina</button></div>`).join('')
-      : '<p class="muted">Crea la tua prima scheda, generala con l\'AI o importala da un PDF.</p>'}</section>
+    ${folderBar()}
+    ${shown().length ? shown().map(t => `${tplRow(t, tplRecovery(t, rec))}<div class="mini"><button data-act="edit-tpl" data-id="${t.id}">${ic('edit')} Modifica</button><button data-act="dup-tpl" data-id="${t.id}">${ic('copy')} Duplica</button><button data-act="share-tpl" data-id="${t.id}">${ic('share')} Condividi</button>${db.folders.length ? `<label class="move" title="Sposta in una cartella"><span>${ic('folder')} ${esc(db.folders.find(f => f.id === t.folder)?.name || 'Senza cartella')}</span><select data-move="${t.id}" aria-label="Sposta ${esc(t.name)} in una cartella"><option value="">Senza cartella</option>${db.folders.map(f => `<option value="${f.id}" ${f.id === t.folder ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label>` : ''}<button data-act="rm-tpl" data-id="${t.id}">Elimina</button></div>`).join('')
+      : `<p class="muted">${db.templates.length ? 'Nessuna scheda in questa cartella: spostane una con il menu "Sposta" o creane una nuova.' : 'Crea la tua prima scheda, generala con l\'AI o importala da un PDF.'}</p>`}</section>
   <section class="card ai-card" style="--i:1"><h2>${ic('spark')} Crea con l'AI</h2>
     <label for="ai-prompt">Descrivi obiettivo, giorni, attrezzatura e preferenze</label>
     <textarea id="ai-prompt" rows="4" placeholder="Es. Voglio aumentare la massa muscolare, 4 giorni a settimana da 60 minuti, ho bilanciere, manubri e cavi. Niente squat per un problema al ginocchio."></textarea>
@@ -808,7 +825,7 @@ function viewAltro() {
     <button class="btn danger" data-act="reset">Cancella tutti i dati</button></section>`;
 }
 
-const addCaliPlan = p => db.templates.push({ id: uid(), name: p.name, items: p.items.map(([ex, sets, reps, ss]) => ({ ex, sets, reps, ss: !!ss })) });
+const addCaliPlan = p => pushTpl({ id: uid(), name: p.name, items: p.items.map(([ex, sets, reps, ss]) => ({ ex, sets, reps, ss: !!ss })) });
 
 function viewSkill() {
   const best = bestByEx(db.sessions);
@@ -1061,6 +1078,21 @@ const ACTIONS = {
     save(); render();
   },
   generate: () => { draft = generate(); render(); },
+  folder: b => { folderView = b.dataset.id; render(); },
+  'folder-new': () => {
+    const name = prompt('Nome della cartella (es. Allenamento 1)')?.trim(); if (!name) return;
+    const f = { id: uid(), name }; db.folders.push(f); folderView = f.id; save(); render();
+  },
+  'folder-rename': () => {
+    const f = db.folders.find(x => x.id === folderView), name = f && prompt('Nuovo nome', f.name)?.trim();
+    if (name) { f.name = name; save(); render(); }
+  },
+  'folder-rm': () => {
+    const f = db.folders.find(x => x.id === folderView);
+    if (!f || !confirm(`Eliminare la cartella "${f.name}"? Le sue schede restano, senza cartella.`)) return;
+    db.templates.forEach(t => { if (t.folder === f.id) delete t.folder; });
+    db.folders = db.folders.filter(x => x.id !== f.id); folderView = 'all'; save(); render();
+  },
   place: b => { db.settings.place = b.dataset.id; draft = null; save(); render(); toast(`Ti alleni: ${place().name}`); },
   'place-add': () => {
     const name = prompt('Nome del luogo (es. Parco, Ufficio)'); if (!name?.trim()) return;
@@ -1159,7 +1191,7 @@ const ACTIONS = {
   },
   'new-tpl': () => { tplEdit = { id: uid(), name: '', items: [] }; go('scheda'); },
   'edit-tpl': b => { tplEdit = structuredClone(db.templates.find(t => t.id === b.dataset.id)); go('scheda'); },
-  'dup-tpl': b => { const t = structuredClone(db.templates.find(x => x.id === b.dataset.id)); db.templates.push({ ...t, id: uid(), name: t.name + ' (copia)' }); save(); render(); toast('Scheda duplicata'); },
+  'dup-tpl': b => { const t = structuredClone(db.templates.find(x => x.id === b.dataset.id)); pushTpl({ ...t, id: uid(), name: t.name + ' (copia)' }); save(); render(); toast('Scheda duplicata'); },
   'tpl-rm': b => { tplEdit.items.splice(+b.dataset.i, 1); render(); },
   'tpl-up': b => { const i = +b.dataset.i, a = tplEdit.items; [a[i - 1], a[i]] = [a[i], a[i - 1]]; render(); },
   'tpl-down': b => { const i = +b.dataset.i, a = tplEdit.items; [a[i + 1], a[i]] = [a[i], a[i + 1]]; render(); },
@@ -1168,7 +1200,7 @@ const ACTIONS = {
     if (!tplEdit.name.trim()) return alert('Dai un nome alla scheda.');
     if (!tplEdit.items.length) return alert('Aggiungi almeno un esercizio.');
     const i = db.templates.findIndex(t => t.id === tplEdit.id);
-    if (i >= 0) db.templates[i] = tplEdit; else db.templates.push(tplEdit);
+    if (i >= 0) db.templates[i] = tplEdit; else pushTpl(tplEdit);
     tplEdit = null; save(); go('schede'); toast('Scheda salvata');
   },
   'tpl-cancel': () => { tplEdit = null; go('schede'); },
@@ -1187,8 +1219,8 @@ const ACTIONS = {
     if (!file && !text) return alert('Scegli un file o incolla il testo della scheda.');
     runBusy(db.settings.apiKey ? 'Leggo la scheda con l\'AI…' : 'Leggo la scheda…', () => readPlanInput(file, text));
   },
-  'plan-save': b => { db.templates.push(planToTemplate(importResult[+b.dataset.i])); importResult.splice(+b.dataset.i, 1); save(); render(); toast('Scheda salvata'); },
-  'plan-save-all': () => { importResult.forEach(p => db.templates.push(planToTemplate(p))); importResult = null; save(); render(); toast('Schede salvate'); },
+  'plan-save': b => { pushTpl(planToTemplate(importResult[+b.dataset.i])); importResult.splice(+b.dataset.i, 1); save(); render(); toast('Scheda salvata'); },
+  'plan-save-all': () => { importResult.forEach(p => pushTpl(planToTemplate(p))); importResult = null; save(); render(); toast('Schede salvate'); },
   'plan-edit': b => { tplEdit = planToTemplate(importResult[+b.dataset.i]); save(); go('scheda'); },
   discard: () => { if (confirm('Annullare l\'allenamento? Le serie registrate andranno perse.')) { db.active = null; restEnd = 0; save(); render(); } },
   'rm-session': b => { if (confirm('Eliminare questo allenamento dallo storico?')) { db.sessions = db.sessions.filter(s => s.id !== b.dataset.id); db.tomb.push({ id: b.dataset.id, at: Date.now() }); save(); render(); } },
@@ -1229,7 +1261,7 @@ const ACTIONS = {
   },
   'incoming-save': () => {
     for (const c of incoming.custom) if (c && typeof c.id === 'string' && !allEx().some(e => e.id === c.id)) db.custom.push({ ...c, name: String(c.name).slice(0, 60) });
-    db.templates.push({ id: uid(), name: incoming.name, items: incoming.items.filter(i => allEx().some(e => e.id === i.ex)) });
+    pushTpl({ id: uid(), name: incoming.name, items: incoming.items.filter(i => allEx().some(e => e.id === i.ex)) });
     incoming = null; save(); render(); toast('Scheda aggiunta');
   },
   'incoming-no': () => { incoming = null; render(); },
@@ -1297,6 +1329,10 @@ document.addEventListener('change', e => {
     const v = t.dataset.past === 'at' ? new Date(t.value).getTime() : +t.value;
     if (Number.isFinite(v) && v > 0) db.active.past[t.dataset.past] = t.dataset.past === 'at' ? Math.min(v, Date.now()) : v;
     save();
+  } else if (t.dataset.move) {
+    const tpl = db.templates.find(x => x.id === t.dataset.move);
+    if (t.value) tpl.folder = t.value; else delete tpl.folder;
+    save(); render(); toast(t.value ? `Spostata in ${db.folders.find(f => f.id === t.value).name}` : 'Tolta dalla cartella');
   } else if (t.dataset.place) {
     const p = place();
     if (t.dataset.place === 'name') { if (t.value.trim()) p.name = t.value.trim(); }
