@@ -73,3 +73,10 @@ test('skillLevel: logs and manual marks', () => {
   assert.equal(skillLevel(sk, best, 2).done, 2);
   assert.equal(skillLevel(sk, {}).done, -1);
 });
+
+import { CALI_PLANS, SKILLS, EXERCISES } from '../data.js';
+test('ready-made plans and skill paths only use known exercises', () => {
+  const ids = new Set(EXERCISES.map(e => e.id));
+  for (const p of CALI_PLANS) for (const [ex] of p.items) assert.ok(ids.has(ex), `${p.name}: ${ex}`);
+  for (const sk of SKILLS) for (const l of sk.levels) assert.ok(ids.has(l.ex), `${sk.id}: ${l.ex}`);
+});

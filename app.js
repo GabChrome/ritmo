@@ -21,7 +21,7 @@ const setShort = (s, j) => SET_TYPES.find(t => t[0] === (s.type || 'normale'))?.
 const RPE = ['', 6, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const APP_VERSION = '2026-12-19 · progressione';
+const APP_VERSION = '2026-12-19 · scheda 3+1';
 let db = load();
 const applyTheme = () => { const t = db.settings.theme; if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.dataset.theme = t; };
 applyTheme();
@@ -808,6 +808,8 @@ function viewAltro() {
     <button class="btn danger" data-act="reset">Cancella tutti i dati</button></section>`;
 }
 
+const addCaliPlan = p => db.templates.push({ id: uid(), name: p.name, items: p.items.map(([ex, sets, reps, ss]) => ({ ex, sets, reps, ss: !!ss })) });
+
 function viewSkill() {
   const best = bestByEx(db.sessions);
   return `<section class="card" style="--i:0"><h2>Skill calisthenics</h2>
@@ -821,6 +823,7 @@ function viewSkill() {
       <button class="btn" data-act="skill-train" data-s="${sk.id}">${ic('plus')} Allenati su ${esc(e.name)}</button></section>`;
   }).join('')}
   <section class="card" style="--i:13"><h2>Schede pronte</h2><p class="muted">Schede a corpo libero da aggiungere alle tue. Le tenute sono in secondi.</p>
+    <button class="btn primary" data-act="cali-add-all">Aggiungi le 4 schede "3+1" (Push, Pull, Full body, Jolly)</button>
     <ul class="plain">${CALI_PLANS.map((p, i) => `<li class="lib"><span><b>${esc(p.name)}</b><span class="muted"> · ${p.items.length} esercizi</span></span><button class="btn sm" data-act="cali-add" data-i="${i}">Aggiungi</button></li>`).join('')}</ul></section>
   <a class="btn" href="#schede">← Schede</a>`;
 }
@@ -1207,7 +1210,8 @@ const ACTIONS = {
     const l = sk.levels[Math.min(done + 1, sk.levels.length - 1)], timed = exById(l.ex).mode === 'time';
     startFrom({ name: sk.name, items: [{ ex: l.ex, sets: timed ? 5 : 4, reps: Math.max(1, Math.round(l.n * 0.7)) }] });
   },
-  'cali-add': b => { const p = CALI_PLANS[+b.dataset.i]; db.templates.push({ id: uid(), name: p.name, items: p.items.map(([ex, sets, reps]) => ({ ex, sets, reps, ss: false })) }); save(); toast('Scheda aggiunta'); },
+  'cali-add': b => { addCaliPlan(CALI_PLANS[+b.dataset.i]); save(); render(); toast('Scheda aggiunta'); },
+  'cali-add-all': () => { const list = CALI_PLANS.filter(p => p.name.includes('3+1')).filter(p => !db.templates.some(t => t.name === p.name)); list.forEach(addCaliPlan); save(); render(); toast(list.length ? `${list.length} schede aggiunte` : 'Le schede 3+1 ci sono già'); },
   'force-update': async () => {
     try { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); for (const k of await caches.keys()) await caches.delete(k); } catch { /* no service worker */ }
     location.reload();
