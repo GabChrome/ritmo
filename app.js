@@ -1,5 +1,6 @@
 import { createRepCounter } from './reps.js';
-import { EXERCISES, MUSCLES, EQUIPMENT, SKILLS, CALI_PLANS } from './data.js';
+import { EXERCISES, MUSCLES, EQUIPMENT, GEAR, LOADED, SKILLS, CALI_PLANS, nextStep } from './data.js';
+import { advise, overview, bests, isRecord, parseLoads } from './coach.js';
 import { GROUPS, e1rm, isWork, workSets, volume, weekStart, streak, weeklyVolume, prs, totals, groupLoad, bestByEx, skillLevel, exerciseHistory, trend, recoveryInfo, recovery as calcRecovery } from './stats.js';
 import { bodySVG } from './body.js';
 import { parsePlan, matchExercise } from './plan.js';
@@ -9,17 +10,18 @@ import { api, mergeSessions, mergeKv } from './sync.js';
 let auth = JSON.parse(localStorage.getItem('ritmo.auth') || 'null');
 const storageKey = () => (auth ? `ritmo.v1.${auth.user.email}` : 'ritmo.v1');
 const DEFAULTS = {
-  settings: { goal: 'ipertrofia', level: 'intermedio', minutes: 45, equipment: [...EQUIPMENT], rest: 90, sensitivity: 1.2, weeklyGoal: 3, increment: 2.5, bodyKg: 75, heightCm: 0, theme: 'auto', apiKey: '' },
+  settings: { goal: 'ipertrofia', level: 'intermedio', minutes: 45, equipment: [...EQUIPMENT], rest: 90, sensitivity: 1.2, weeklyGoal: 3, increment: 2.5, bodyKg: 75, heightCm: 0, theme: 'auto', apiKey: '', place: 'palestra', places: null, holdPrep: 5 },
   templates: [], sessions: [], active: null, custom: [], weights: [], skills: {},
   tomb: [], kvAt: {}, kvSnap: {}, // cloud sync bookkeeping
 };
 const SCHEME = { forza: { sets: 5, reps: 5 }, ipertrofia: { sets: 4, reps: 10 }, resistenza: { sets: 3, reps: 15 } };
 const LEVELS = { principiante: { sets: -1, ex: 0.8 }, intermedio: { sets: 0, ex: 1 }, avanzato: { sets: 0, ex: 1.2 }, esperto: { sets: 1, ex: 1.3 } };
-const SET_TYPES = ['normale', 'riscaldamento', 'drop'];
+const SET_TYPES = [['normale', 'Normale', ''], ['riscaldamento', 'Riscaldamento', 'R'], ['cedimento', 'A cedimento', 'C'], ['drop', 'Drop set', 'D'], ['negativa', 'Negativa (solo discesa)', 'N'], ['assistita', 'Assistita (elastico)', 'A']];
+const setShort = (s, j) => SET_TYPES.find(t => t[0] === (s.type || 'normale'))?.[2] || j + 1;
 const RPE = ['', 6, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const APP_VERSION = '2026-12-18 · avambracci';
+const APP_VERSION = '2026-12-19 · progressione';
 let db = load();
 const applyTheme = () => { const t = db.settings.theme; if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.dataset.theme = t; };
 applyTheme();
@@ -52,26 +54,34 @@ const route = () => { const r = location.hash.slice(1); return !VIEWS[r] || (r =
 const recovery = () => calcRecovery(db.sessions, exById, MUSCLES);
 const state = p => (p >= 80 ? ['Recuperato', 'ok'] : p >= 50 ? ['Moderatamente affaticato', 'warn'] : ['Molto affaticato', 'bad']);
 const tint = p => `var(--${state(p)[1]})`;
+const unitOf = e => (e.mode === 'time' ? 's' : e.mode === 'cardio' ? 'min' : 'rip.');
+const unitLong = e => (e.mode === 'time' ? 'Secondi' : e.mode === 'cardio' ? 'Minuti' : 'Ripetizioni');
+
+// Where you train: each place lists the gear you have there and the loads you own.
+const defaultPlaces = () => [
+  { id: 'palestra', name: 'Palestra', eq: [...new Set([...(db.settings.equipment || EQUIPMENT), 'sbarra', 'parallele', 'panca'])], loads: {} },
+  { id: 'casa', name: 'Casa', eq: ['corpo libero', 'sbarra', 'elastici'], loads: {} },
+];
+const places = () => (db.settings.places ||= defaultPlaces());
+const place = () => places().find(p => p.id === db.settings.place) || places()[0];
+const gear = () => place().eq;
+const canDo = e => gear().includes(e.eq) && (e.needs || []).every(n => gear().includes(n));
+const loadsFor = e => (LOADED.includes(e.eq) ? parseLoads(place().loads?.[e.eq]) : null);
 
 /* ---------- training logic ---------- */
 
 // Progressive overload: last top work weight, + increment if every work set hit the target reps.
-function suggestKg(exId, reps) {
-  for (let i = db.sessions.length - 1; i >= 0; i--) {
-    const it = db.sessions[i].items.find(x => x.ex === exId && workSets(x).length);
-    if (!it) continue;
-    const sets = workSets(it), top = Math.max(...sets.map(s => +s.kg || 0));
-    if (!top) return '';
-    return sets.every(s => +s.reps >= reps) ? top + db.settings.increment : top;
-  }
-  return '';
+// Coach advice for the next session of an exercise, using the active place's gear and loads.
+function adviceFor(exId, reps) {
+  const e = exById(exId), step = nextStep(exId);
+  return advise(db.sessions, exId, { mode: e.mode, goal: db.settings.goal, reps, increment: db.settings.increment, loads: loadsFor(e), step, nextName: step && exById(step.next).name, canNext: step ? canDo(exById(step.next)) : false });
 }
 
 function generate() {
-  const { goal, level, minutes, equipment } = db.settings, rec = recovery();
+  const { goal, level, minutes } = db.settings, rec = recovery();
   const n = Math.max(2, Math.round((minutes / 10) * LEVELS[level].ex));
   const focus = MUSCLES.filter(m => rec[m] >= 60).sort((a, b) => rec[b] - rec[a] || Math.random() - 0.5).slice(0, Math.ceil(n / 2) + 1);
-  const pool = allEx().filter(e => equipment.includes(e.eq) && (!e.skill || ['avanzato', 'esperto'].includes(level)));
+  const pool = allEx().filter(e => canDo(e) && e.mode !== 'cardio' && (!e.skill || ['avanzato', 'esperto'].includes(level)));
   const picked = [];
   for (let i = 0; picked.length < n && i < n * 4 && focus.length; i++) {
     const opts = pool.filter(e => e.muscles[0] === focus[i % focus.length] && !picked.includes(e));
@@ -81,7 +91,11 @@ function generate() {
   return { name: `Su misura · ${goal}`, items: picked.map(e => ({ ex: e.id, sets: e.mode === 'time' ? 3 : sets, reps: e.mode === 'time' ? 20 + 10 * Object.keys(LEVELS).indexOf(level) : sc.reps })) };
 }
 
-const newItem = (ex, sets, reps) => ({ ex, target: { sets, reps, kg: suggestKg(ex, reps) }, sets: [], ss: false });
+function newItem(ex, sets, reps) {
+  const a = adviceFor(ex, reps);
+  const keep = a.kind === 'variante' || a.kind === 'nuovo'; // the advice is about another exercise or there is no history: keep the plan
+  return { ex, target: { sets, reps: keep ? reps : a.reps || reps, kg: keep ? '' : a.kg || '' }, advice: { kind: a.kind, text: a.text, next: a.next || null }, sets: [], ss: false };
+}
 
 // past = { at: ms, min: minutes } logs a workout done earlier: no live timer, saved at that date.
 function startFrom(tpl, past = null) {
@@ -91,20 +105,26 @@ function startFrom(tpl, past = null) {
   save(); go('allena');
 }
 
+// Toast once when a set becomes a personal record.
+function cheerRecord(i, j, was) {
+  const it = db.active.items[i], e = exById(it.ex);
+  if (!was && isRecord(it.sets[j], bests(db.sessions, it.ex), e.mode)) { toast(`Nuovo record su ${e.name}!`); navigator.vibrate?.([40, 40, 120]); }
+}
+
 function addSet(i, reps, auto = false, kg) {
   const it = db.active.items[i], prev = it.sets.at(-1);
-  it.sets.push({ kg: kg ?? prev?.kg ?? it.target.kg ?? '', reps: reps ?? prev?.reps ?? it.target.reps, type: 'normale', rpe: '', auto });
-  save(); render();
+  it.sets.push({ kg: kg ?? prev?.kg ?? it.target.kg ?? '', reps: reps ?? prev?.reps ?? it.target.reps, km: prev?.km ?? '', type: 'normale', rpe: '', auto });
+  save(); render(); cheerRecord(i, it.sets.length - 1, false);
   if (!it.ss && !db.active.past) startRest(); // inside a superset, rest only after the last exercise of the group
 }
 
 const toTpl = items => items.map(it => ('target' in it ? { ex: it.ex, sets: workSets(it).length || it.target.sets, reps: it.target.reps, ss: !!it.ss } : it));
 
 function saveTemplate(items, name) {
-  name = prompt('Nome del modello', name);
+  name = prompt('Nome della scheda', name);
   if (!name) return;
   db.templates.push({ id: uid(), name, items: toTpl(items) });
-  save(); render(); toast('Modello salvato');
+  save(); render(); toast('Scheda salvata');
 }
 
 function finish() {
@@ -266,7 +286,7 @@ async function signIn(path, payload) {
     auth = { token: r.token, user: r.user };
     localStorage.setItem('ritmo.auth', JSON.stringify(auth));
     db = load(); invite = ''; history.replaceState(null, '', location.pathname + '#altro');
-    render(); await sync(); toast(`Benvenuto, ${r.user.name}`);
+    render(); await sync(); toast(`Ciao, ${r.user.name}`);
   } catch (e) { alert(e.message); }
 }
 
@@ -323,7 +343,7 @@ const dayKey = t => new Date(t).setHours(0, 0, 0, 0);
 const toLocalInput = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 const ago = t => { const h = (Date.now() - t) / 36e5; return h < 1 ? 'meno di un\'ora fa' : h < 24 ? `${Math.round(h)} ore fa` : `${Math.round(h / 24)} giorni fa`; };
 const fmtDur = m => (m >= 60 ? `${Math.floor(m / 60)} h ${Math.round(m % 60)} min` : `${Math.round(m)} min`);
-const isTimed = id => exById(id).mode === 'time';
+const isTimed = id => exById(id).mode !== 'reps'; // holds and cardio: no reps to count
 
 function periodFrom(key, now = new Date()) {
   const d = new Date(now);
@@ -340,9 +360,9 @@ function sessionCard(s) {
     <div class="ex-head"><h3>${esc(s.name)}</h3><button class="icon" data-act="rm-session" data-id="${s.id}" aria-label="Elimina allenamento">${ic('x')}</button></div>
     <p class="muted">${fmtDate(s.end)} · ${new Date(s.start).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })} · ${fmtDur((s.end - s.start) / 6e4)} · ${fmtNum(volume(s))} kg</p>
     ${s.prs?.length ? `<div class="chips">${s.prs.map(p => `<span class="chip pr-chip">${ic('trophy')} ${esc(exById(p.ex).name)} · ${esc(p.kind)} ${esc(p.value)}</span>`).join('')}</div>` : ''}
-    ${s.items.map(it => { const timed = isTimed(it.ex); return `<div class="log-ex"><b>${esc(exById(it.ex).name)}</b>
-      <table class="log"><tbody>${it.sets.map((x, j) => `<tr class="${isWork(x) ? '' : 'muted'}"><td>${x.type === 'riscaldamento' ? 'R' : x.type === 'drop' ? 'D' : j + 1}</td>
-        <td>${esc(x.kg || 0)} kg</td><td>${esc(x.reps)} ${timed ? 's' : 'rip.'}</td><td>${x.rpe ? 'RPE ' + esc(x.rpe) : ''}${x.auto ? ' <span class="tag">sensore</span>' : ''}</td></tr>`).join('')}</tbody></table></div>`; }).join('')}
+    ${s.items.map(it => { const e = exById(it.ex); return `<div class="log-ex"><b>${esc(e.name)}</b>
+      <table class="log"><tbody>${it.sets.map((x, j) => `<tr class="${isWork(x) ? '' : 'muted'}"><td>${setShort(x, j)}</td>
+        <td>${e.mode === 'cardio' ? `${esc(x.km || 0)} km` : `${esc(x.kg || 0)} kg`}</td><td>${esc(x.reps)} ${unitOf(e)}</td><td>${x.rpe ? 'RPE ' + esc(x.rpe) : ''}${x.auto ? ' <span class="tag">sensore</span>' : ''}</td></tr>`).join('')}</tbody></table></div>`; }).join('')}
   </section>`;
 }
 
@@ -432,9 +452,9 @@ function viewScheda() {
       <div class="ex-head"><button class="ex-name" data-act="info" data-id="${esc(e.id)}">${esc(e.name)}<span class="muted">${esc(e.eq)} · ${e.muscles.map(esc).join(', ') || 'muscolo non indicato'}</span></button>
         <button class="icon" data-act="tpl-rm" data-i="${i}" aria-label="Rimuovi ${esc(e.name)}">${ic('x')}</button></div>
       <div class="grid2"><label>Serie<input type="number" min="1" max="20" data-tpl="sets" data-i="${i}" value="${x.sets}"></label>
-        <label>${e.mode === 'time' ? 'Secondi' : 'Ripetizioni'}<input type="number" min="1" max="600" data-tpl="reps" data-i="${i}" value="${x.reps}"></label></div>
+        <label>${unitLong(e)}<input type="number" min="1" max="600" data-tpl="reps" data-i="${i}" value="${x.reps}"></label></div>
       <div class="mini"><button data-act="tpl-up" data-i="${i}" ${i ? '' : 'disabled'}>${ic('up')} Su</button><button data-act="tpl-down" data-i="${i}" ${i < t.items.length - 1 ? '' : 'disabled'}>${ic('down')} Giù</button>
-        ${i < t.items.length - 1 ? `<button data-act="tpl-ss" data-i="${i}" aria-pressed="${!!x.ss}">${x.ss ? `${ic('link')} Scollega` : `${ic('link')} Superserie col successivo`}</button>` : ''}</div>
+        ${i < t.items.length - 1 ? `<button data-act="tpl-ss" data-i="${i}" aria-pressed="${!!x.ss}">${x.ss ? `${ic('link')} Scollega` : `${ic('link')} Superset col successivo`}</button>` : ''}</div>
     </div>`; }).join('') || '<p class="muted">Aggiungi gli esercizi della scheda.</p>'}
     <button class="btn" data-act="pick">${ic('plus')} Aggiungi esercizio</button>
     <div class="row"><button class="btn primary" data-act="tpl-save">Salva scheda</button><button class="btn" data-act="tpl-cancel">Annulla</button></div>
@@ -536,14 +556,31 @@ function viewOggi() {
       <label>Livello<select data-setting="level">${Object.keys(LEVELS).map(g => `<option ${g === st.level ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
     </div>
     <label><span>Durata: <output id="min-out">${st.minutes}</output> min</span><input type="range" min="15" max="120" step="5" data-setting="minutes" value="${st.minutes}"></label>
-    <p class="label">Attrezzatura disponibile</p>
-    <div class="chips">${EQUIPMENT.map(e => `<button class="chip ${st.equipment.includes(e) ? 'on' : ''}" data-act="eq" data-v="${e}" aria-pressed="${st.equipment.includes(e)}">${e}</button>`).join('')}</div>
+    <p class="label">Dove ti alleni</p>
+    <div class="chips">${placeChips()}<a class="chip" href="#altro">${ic('edit')} Attrezzatura</a></div>
     <button class="btn primary glow" data-act="generate">${ic('spark')} ${draft ? 'Rigenera' : 'Genera allenamento'}</button>
     ${draft ? viewDraft() : ''}
   </section>
   ${auth ? '' : '<a class="card nudge" href="#altro"><b>Accedi per sincronizzare</b><span class="muted">Salva i dati nel cloud e usali su ogni dispositivo. Se usi l\'app dalla Home dell\'iPhone, accedi anche lì: è separata da Safari.</span></a>'}
   ${tpls.length ? `<section class="card" style="--i:3"><h2>Le tue schede</h2>${tpls.slice(0, 4).map(({ t, r }) => tplRow(t, r)).join('')}<a class="link" href="#schede">Tutte le schede →</a></section>` : ''}
 `;
+}
+
+const placeChips = () => places().map(p => `<button class="chip ${p.id === place().id ? 'on' : ''}" data-act="place" data-id="${p.id}" aria-pressed="${p.id === place().id}">${esc(p.name)}</button>`).join('');
+
+function placeCard() {
+  const p = place(), hasLoad = LOADED.filter(k => p.eq.includes(k));
+  const hint = { manubri: 'Manubri che hai (kg)', kettlebell: 'Kettlebell che hai (kg)', bilanciere: 'Carichi possibili col bilanciere (kg)' };
+  const ph = { manubri: 'Es. 2-20/2, 24, 30', kettlebell: 'Es. 8, 12, 16, 24', bilanciere: 'Es. 20-100/2.5' };
+  return `<section class="card" id="luoghi" style="--i:0"><h2>Dove ti alleni</h2>
+    <p class="muted">Allenamento su misura, carichi suggeriti e progressione usano il luogo attivo: esercizi e pesi che non hai lì non vengono proposti.</p>
+    <div class="chips" role="group" aria-label="Luogo attivo">${placeChips()}<button class="chip" data-act="place-add">${ic('plus')} Nuovo luogo</button></div>
+    <label>Nome<input data-place="name" value="${esc(p.name)}" maxlength="30"></label>
+    <p class="label">Attrezzatura a ${esc(p.name)}</p>
+    <div class="chips">${GEAR.map(g => `<button class="chip ${p.eq.includes(g) ? 'on' : ''}" data-act="eq" data-v="${g}" aria-pressed="${p.eq.includes(g)}">${g}</button>`).join('')}</div>
+    ${hasLoad.map(k => `<label>${hint[k]}<input data-place="${k}" value="${esc(p.loads?.[k] || '')}" placeholder="${ph[k]}" inputmode="text" autocomplete="off"></label>`).join('')}
+    ${hasLoad.length ? '<p class="muted">Intervalli con passo: 2-20/2 vuol dire da 2 a 20 ogni 2 kg. Lascia vuoto se non hai limiti.</p>' : ''}
+    ${places().length > 1 ? `<button class="btn danger sm" data-act="place-rm">Elimina ${esc(p.name)}</button>` : ''}</section>`;
 }
 
 function tplRow(t, r) {
@@ -556,30 +593,35 @@ function tplRow(t, r) {
 function viewDraft() {
   if (!draft.items.length) return '<p class="muted">Nessun muscolo abbastanza recuperato con l\'attrezzatura scelta.</p>';
   return `<ol class="draft">${draft.items.map((x, i) => {
-    const e = exById(x.ex), kg = suggestKg(x.ex, x.reps);
-    return `<li style="--i:${i}"><span class="num">${i + 1}</span><span><b>${esc(e.name)}</b><span class="muted">${x.sets}×${x.reps}${kg ? ` · ${kg} kg` : ''} · ${e.muscles[0]}</span></span></li>`;
+    const e = exById(x.ex), kg = adviceFor(x.ex, x.reps).kg;
+    return `<li style="--i:${i}"><span class="num">${i + 1}</span><span><b>${esc(e.name)}</b><span class="muted">${x.sets}×${x.reps}${e.mode === 'reps' ? '' : ' ' + unitOf(e)}${kg ? ` · ${kg} kg` : ''} · ${e.muscles[0]}</span></span></li>`;
   }).join('')}</ol>
-  <div class="row"><button class="btn primary" data-act="start-draft">Inizia</button><button class="btn" data-act="save-draft">Salva come modello</button></div>`;
+  <div class="row"><button class="btn primary" data-act="start-draft">Inizia</button><button class="btn" data-act="save-draft">Salva come scheda</button></div>`;
 }
 
 function exCard(it, i) {
-  const e = exById(it.ex), timed = e.mode === 'time', last = db.active.items[i + 1];
+  const e = exById(it.ex), timed = e.mode === 'time', cardio = e.mode === 'cardio', last = db.active.items[i + 1];
+  const pb = bests(db.sessions, it.ex), col1 = cardio ? 'km' : 'kg';
+  const a = it.advice, nextOk = a?.next && canDo(exById(a.next));
   return `<section class="card ex-card">
     <div class="ex-head"><button class="ex-name" data-act="info" data-id="${esc(e.id)}">${esc(e.name)}<span class="muted">${esc(e.eq)} · ${e.muscles.map(esc).join(', ')}</span></button>
       <button class="icon" data-act="rm-ex" data-i="${i}" aria-label="Rimuovi ${esc(e.name)}">${ic('x')}</button></div>
-    <p class="target">Obiettivo <b>${it.target.sets}×${it.target.reps}${timed ? ' s' : ''}</b>${it.target.kg ? ` · <b>${it.target.kg} kg</b> <span class="tag">progressione</span>` : ''}</p>
-    ${it.sets.length ? `<table><thead><tr><th>Serie</th><th>${e.eq === 'corpo libero' ? 'Kg extra' : 'Kg'}</th><th>${timed ? 'Sec' : 'Rip.'}</th><th>RPE</th><th></th></tr></thead><tbody>
-    ${it.sets.map((s, j) => `<tr class="set-row ${s.type || 'normale'}">
-      <td><button class="set-type" data-act="set-type" data-i="${i}" data-j="${j}" aria-label="Tipo serie: ${s.type || 'normale'}">${s.type === 'riscaldamento' ? 'R' : s.type === 'drop' ? 'D' : j + 1}</button>${s.auto ? '<span class="tag">auto</span>' : ''}</td>
-      <td><input type="number" inputmode="decimal" step="0.5" aria-label="Kg serie ${j + 1}" data-field="kg" data-i="${i}" data-j="${j}" value="${esc(s.kg)}"></td>
-      <td><input type="number" inputmode="numeric" min="0" aria-label="${timed ? 'Secondi' : 'Ripetizioni'} serie ${j + 1}" data-field="reps" data-i="${i}" data-j="${j}" value="${esc(s.reps)}"></td>
+    <p class="target">Obiettivo <b>${it.target.sets}×${it.target.reps}${e.mode === 'reps' ? '' : ' ' + unitOf(e)}</b>${it.target.kg ? ` · <b>${it.target.kg} kg</b>` : ''}</p>
+    ${a?.text ? `<p class="hint">${ic('spark')}<span>${esc(a.text)}</span></p>` : ''}
+    ${nextOk ? `<button class="btn sm accent-line" data-act="to-variant" data-i="${i}">${ic('up')} Passa a ${esc(exById(a.next).name)}</button>` : ''}
+    ${it.sets.length ? `<table><thead><tr><th>Serie</th><th>${cardio ? 'Km' : e.eq === 'corpo libero' ? 'Kg extra' : 'Kg'}</th><th>${timed ? 'Sec' : cardio ? 'Min' : 'Rip.'}</th><th>RPE</th><th></th></tr></thead><tbody>
+    ${it.sets.map((s, j) => { const rec = isRecord(s, pb, e.mode); return `<tr class="set-row ${s.type || 'normale'}${rec ? ' is-pr' : ''}">
+      <td class="set-cell"><label class="set-type" title="Tipo di serie"><span>${setShort(s, j)}</span>
+        <select data-field="type" data-i="${i}" data-j="${j}" aria-label="Tipo della serie ${j + 1}${rec ? ', record personale' : ''}">${SET_TYPES.map(([v, l]) => `<option value="${v}" ${v === (s.type || 'normale') ? 'selected' : ''}>${l}</option>`).join('')}</select></label>${rec ? `<span class="pr-mark" title="Record personale">${ic('trophy')}</span>` : ''}${s.auto ? '<span class="tag">auto</span>' : ''}</td>
+      <td><input type="number" inputmode="decimal" step="${cardio ? 0.1 : 0.5}" aria-label="${cardio ? 'Km' : 'Kg'} serie ${j + 1}" data-field="${col1}" data-i="${i}" data-j="${j}" value="${esc(s[col1])}"></td>
+      <td><input type="number" inputmode="numeric" min="0" aria-label="${unitLong(e)} serie ${j + 1}" data-field="reps" data-i="${i}" data-j="${j}" value="${esc(s.reps)}"></td>
       <td><select aria-label="RPE serie ${j + 1}" data-field="rpe" data-i="${i}" data-j="${j}">${RPE.map(r => `<option ${String(r) === String(s.rpe ?? '') ? 'selected' : ''} value="${r}">${r || '–'}</option>`).join('')}</select></td>
-      <td><button class="icon" data-act="rm-set" data-i="${i}" data-j="${j}" aria-label="Elimina serie ${j + 1}">${ic('x')}</button></td></tr>`).join('')}
+      <td><button class="icon" data-act="rm-set" data-i="${i}" data-j="${j}" aria-label="Elimina serie ${j + 1}">${ic('x')}</button></td></tr>`; }).join('')}
     </tbody></table>` : ''}
-    <div class="row"><button class="btn" data-act="add-set" data-i="${i}">+ Serie</button>
-      <button class="btn accent-line" data-act="sensor" data-i="${i}">${timed ? '⏱ Cronometro' : '◉ Conta col sensore'}</button></div>
+    <div class="row"><button class="btn" data-act="add-set" data-i="${i}">${ic('plus')} Serie</button>
+      ${cardio ? '' : `<button class="btn accent-line" data-act="sensor" data-i="${i}">${timed ? `${ic('timer')} Timer tenuta` : '◉ Conta col sensore'}</button>`}</div>
     <div class="mini"><button data-act="swap" data-i="${i}">⇄ Sostituisci</button>
-      ${last ? `<button data-act="ss" data-i="${i}" aria-pressed="${!!it.ss}">${it.ss ? `${ic('link')} Scollega` : `${ic('link')} Superserie col successivo`}</button>` : ''}</div>
+      ${last ? `<button data-act="ss" data-i="${i}" aria-pressed="${!!it.ss}">${ic('link')} ${it.ss ? 'Scollega' : 'Superset col successivo'}</button>` : ''}</div>
   </section>`;
 }
 
@@ -587,14 +629,14 @@ function viewAllena() {
   const a = db.active;
   if (!a) return `<section class="card empty" style="--i:0"><div class="empty-ico">◎</div><p>Nessun allenamento in corso.</p>
     <button class="btn primary" data-act="start-empty">Inizia allenamento libero</button>
-    <a class="btn" href="#oggi">Genera un allenamento</a></section>`;
+    <a class="btn" href="#oggi">Genera allenamento</a></section>`;
   const sets = a.items.reduce((n, it) => n + workSets(it).length, 0);
   let html = '';
   for (let i = 0; i < a.items.length;) {
     const g = [i];
     while (a.items[g.at(-1)].ss && g.at(-1) + 1 < a.items.length) g.push(g.at(-1) + 1);
     const cards = g.map(k => exCard(a.items[k], k)).join('');
-    html += g.length > 1 ? `<div class="superset"><span class="ss-label">${g.length > 2 ? 'Circuito' : 'Superserie'}</span>${cards}</div>` : cards;
+    html += g.length > 1 ? `<div class="superset"><span class="ss-label">${g.length > 2 ? 'Circuito' : 'Superset'} · recupero dopo l'ultimo esercizio</span>${cards}</div>` : cards;
     i = g.at(-1) + 1;
   }
   const head = a.past
@@ -607,7 +649,7 @@ function viewAllena() {
   ${html}
   <button class="btn" data-act="pick">${ic('plus')} Aggiungi esercizio</button>
   <div class="timer-row"><span class="muted">${ic('timer')} Timer</span>${[30, 60, 90, 120, 180].map(n => `<button class="chip" data-act="timer" data-s="${n}">${n < 60 ? n + ' s' : n / 60 + ' min'}</button>`).join('')}</div>
-  <div class="row"><button class="btn primary glow" data-act="finish">Termina e salva</button><button class="btn" data-act="save-active">Salva come modello</button></div>
+  <div class="row"><button class="btn primary glow" data-act="finish">Termina e salva</button><button class="btn" data-act="save-active">Salva come scheda</button></div>
   <button class="btn danger" data-act="discard">Annulla allenamento</button>`;
 }
 
@@ -647,6 +689,30 @@ function weightChart() {
     <p class="muted">Da ${w[0].kg} a <b>${w.at(-1).kg} kg</b> (${diff > 0 ? '+' : ''}${diff.toFixed(1)} kg) dal ${new Date(w[0].d).toLocaleDateString('it-IT')}.</p>`;
 }
 
+const lastDoneEx = id => { for (let i = db.sessions.length - 1; i >= 0; i--) if (db.sessions[i].items.some(x => x.ex === id && workSets(x).length)) return db.sessions[i].end; return 0; };
+const KIND = { carico: 'Sali di carico', ripetizioni: 'Più ripetizioni', variante: 'Variante successiva', zavorra: 'Aggiungi zavorra', scarico: 'Sblocca lo stallo', riprendi: 'Riprendi', tenuta: 'Tenuta più lunga', cardio: 'Cardio', nuovo: 'Nuovo' };
+const KIND_ORDER = ['scarico', 'variante', 'carico', 'zavorra', 'riprendi', 'tenuta', 'ripetizioni', 'cardio', 'nuovo'];
+
+// Analysis of the whole log plus the next step for each exercise done in the last 6 weeks.
+function coachCard(used) {
+  const recent = used.filter(id => lastDoneEx(id) > Date.now() - 42 * 864e5);
+  const tips = recent.map(id => ({ id, a: adviceFor(id) })).sort((x, y) => KIND_ORDER.indexOf(x.a.kind) - KIND_ORDER.indexOf(y.a.kind));
+  const ins = overview(db.sessions, exById, { goal: db.settings.goal, weeklyGoal: db.settings.weeklyGoal });
+  return `<section class="card span2-d" style="--i:3"><h2>${ic('spark')} Come progredire</h2>
+    <ul class="plain insights">${ins.map(x => `<li class="${x.tone}">${esc(x.text)}</li>`).join('')}</ul>
+    ${tips.length ? `<p class="label">Prossimo allenamento, esercizio per esercizio</p><ul class="plain tips">${tips.slice(0, 12).map(({ id, a }) => `<li><span class="tip-head"><b>${esc(exById(id).name)}</b><span class="tag k-${a.kind}">${KIND[a.kind] || a.kind}</span></span><span class="muted">${esc(a.text)}</span></li>`).join('')}</ul>` : ''}
+    <p class="muted">Calcolato da serie, ripetizioni, carichi, RPE e frequenza dei tuoi allenamenti, con l'obiettivo "${db.settings.goal}" e l'attrezzatura del luogo "${esc(place().name)}".</p></section>`;
+}
+
+function recordsCard(used) {
+  const rows = used.map(id => {
+    const e = exById(id), b = bests(db.sessions, id);
+    const v = e.mode === 'cardio' ? (b.km ? `${b.km} km` : `${b.reps} min`) : e.mode === 'time' ? `${b.reps} s${b.kg ? ` con ${b.kg} kg` : ''}` : b.kg ? `${b.kg} kg · 1RM ~${b.e1rm.toFixed(1)} kg` : `${b.reps} ripetizioni`;
+    return { id, v, t: lastDoneEx(id) };
+  }).sort((x, y) => y.t - x.t);
+  return rows.length ? `<section class="card" style="--i:4"><h2>${ic('trophy')} Record personali</h2><ul class="plain">${rows.slice(0, 12).map(r => `<li class="lib"><span><b>${esc(exById(r.id).name)}</b><span class="muted"> · ${relDay(r.t)}</span></span><span class="pr">${r.v}</span></li>`).join('')}</ul></section>` : '';
+}
+
 function viewStorico() {
   const used = [...new Set(db.sessions.flatMap(s => s.items.filter(i => workSets(i).length).map(i => i.ex)))];
   if (!used.includes(progEx)) progEx = used[0];
@@ -655,7 +721,6 @@ function viewStorico() {
   const wv = weeklyVolume(db.sessions, 8).map(w => ({ v: w.kg, l: new Date(w.week).toLocaleDateString('it-IT', { day: 'numeric', month: 'numeric' }), t: 'Settimana del ' + new Date(w.week).toLocaleDateString('it-IT') }));
   const perMuscle = MUSCLES.map(m => ({ m, n: thisWeek().reduce((a, s) => a + s.items.filter(it => exById(it.ex).muscles[0] === m).reduce((b, it) => b + workSets(it).length, 0), 0) }));
   const maxM = Math.max(1, ...perMuscle.map(x => x.n));
-  const best = used.map(id => ({ id, v: Math.max(0, ...db.sessions.flatMap(s => s.items.filter(x => x.ex === id).flatMap(workSets)).map(e1rm)) })).filter(x => x.v > 0).sort((a, b) => b.v - a.v);
   const radarData = groupLoad(db.sessions, exById, periodFrom(period));
   const ach = achievements();
   return `
@@ -673,7 +738,8 @@ function viewStorico() {
   <section class="card" style="--i:2"><h2>Serie per muscolo · questa settimana</h2>
     ${perMuscle.map(x => `<div class="rec-row"><span>${x.m}</span><div class="bar"><i class="grow-x" style="width:${(x.n / maxM) * 100}%"></i></div><b>${x.n}</b></div>`).join('')}</section>
   ${progressCard(used)}
-  ${best.length ? `<section class="card" style="--i:4"><h2>Record personali</h2><ul class="plain">${best.slice(0, 8).map(b => `<li class="lib"><span><b>${esc(exById(b.id).name)}</b></span><span class="pr">${b.v.toFixed(1)} kg</span></li>`).join('')}</ul></section>` : ''}
+  ${coachCard(used)}
+  ${recordsCard(used)}
   <section class="card"><div class="ex-head"><h2>Peso corporeo</h2><span class="pill">${db.weights.at(-1)?.kg ?? db.settings.bodyKg} kg</span></div>
     <div class="row"><input type="number" id="w-in" min="30" max="250" step="0.1" placeholder="Peso di oggi (kg)" aria-label="Peso di oggi"><button class="btn primary sm" data-act="log-weight">Registra</button></div>
     ${weightChart()}</section>
@@ -696,7 +762,7 @@ function viewEsercizi() {
       <select name="muscle" aria-label="Muscolo principale">${MUSCLES.map(m => `<option>${m}</option>`).join('')}</select>
       <select name="second" aria-label="Muscolo secondario"><option value="">Nessun secondario</option>${MUSCLES.map(m => `<option>${m}</option>`).join('')}</select>
       <select name="eq" aria-label="Attrezzatura">${EQUIPMENT.map(e => `<option>${e}</option>`).join('')}</select>
-      <select name="mode" aria-label="Misura"><option value="reps">Ripetizioni</option><option value="time">Tempo</option></select>
+      <select name="mode" aria-label="Come si misura"><option value="reps">Peso e ripetizioni</option><option value="time">Tempo (tenute)</option><option value="cardio">Distanza e tempo (cardio)</option></select>
       <button class="btn primary">Aggiungi</button>
     </form></section>`;
 }
@@ -713,15 +779,15 @@ function viewAltro() {
       <label>Livello<select data-setting="level">${Object.keys(LEVELS).map(g => `<option ${g === st.level ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
     </div>
     ${bmi ? `<p class="muted">Indice di massa corporea: <b>${bmi.toFixed(1)}</b> (indicativo: non distingue muscoli e grasso).</p>` : ''}
-    <p class="label">Come ti piace allenarti</p>
-    <div class="chips">${EQUIPMENT.map(e => `<button class="chip ${st.equipment.includes(e) ? 'on' : ''}" data-act="eq" data-v="${e}" aria-pressed="${st.equipment.includes(e)}">${e}</button>`).join('')}</div>
-    <p class="muted">Peso, obiettivo e attrezzi sono usati per calorie, generazione degli allenamenti e schede create con l'AI.</p></section>
+    <p class="muted">Peso, obiettivo e livello servono per calorie, allenamenti su misura, progressione e schede create con l'AI.</p></section>
+  ${placeCard()}
   <section class="card" style="--i:0"><h2>Impostazioni</h2>
     <div class="grid2">
       <label>Recupero tra le serie (s)<input type="number" min="0" step="5" data-setting="rest" value="${st.rest}"></label>
       <label>Obiettivo settimanale<input type="number" min="1" max="14" data-setting="weeklyGoal" value="${st.weeklyGoal}"></label>
       <label>Tema<select data-setting="theme">${[['auto', 'Come il telefono'], ['dark', 'Scuro'], ['light', 'Chiaro']].map(([v, l]) => `<option value="${v}" ${v === st.theme ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label>Incremento carico (kg)<input type="number" min="0.5" step="0.5" data-setting="increment" value="${st.increment}"></label>
+      <label>Preparazione prima delle tenute (s)<input type="number" min="0" max="30" data-setting="holdPrep" value="${st.holdPrep}"></label>
     </div>
     <label><span>Sensibilità del sensore: <output id="sens-out">${st.sensitivity}</output></span>
       <input type="range" min="0.5" max="3" step="0.1" data-setting="sensitivity" value="${st.sensitivity}"></label>
@@ -754,7 +820,7 @@ function viewSkill() {
       ${done >= sk.levels.length - 1 ? '<p class="up"><b>Skill completata.</b></p>' : `<p class="muted">Prossimo: <b>${esc(e.name)}</b> · il tuo meglio ${best[l.ex] || 0} / ${l.n} ${unit}</p><div class="bar"><i style="width:${pct}%"></i></div>`}
       <button class="btn" data-act="skill-train" data-s="${sk.id}">${ic('plus')} Allenati su ${esc(e.name)}</button></section>`;
   }).join('')}
-  <section class="card" style="--i:13"><h2>Schede pronte</h2><p class="muted">Routine a corpo libero da aggiungere alle tue schede. Le tenute sono in secondi.</p>
+  <section class="card" style="--i:13"><h2>Schede pronte</h2><p class="muted">Schede a corpo libero da aggiungere alle tue. Le tenute sono in secondi.</p>
     <ul class="plain">${CALI_PLANS.map((p, i) => `<li class="lib"><span><b>${esc(p.name)}</b><span class="muted"> · ${p.items.length} esercizi</span></span><button class="btn sm" data-act="cali-add" data-i="${i}">Aggiungi</button></li>`).join('')}</ul></section>
   <a class="btn" href="#schede">← Schede</a>`;
 }
@@ -857,16 +923,17 @@ const updateFlipBtn = () => { const b = $('[data-act=flip]'); if (b) b.innerHTML
 
 /* ---------- rest timer, sound, toast ---------- */
 
-function beep() {
+// Short tones; the default double beep also vibrates.
+function beep(delays = [0, 0.25], freq = 880, len = 0.2, buzz = [200, 100, 200]) {
   try {
-    [0, 0.25].forEach(d => {
+    delays.forEach(d => {
       const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + d;
-      o.frequency.value = 880; o.connect(g); g.connect(audio.destination);
-      g.gain.setValueAtTime(0.3, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
-      o.start(t); o.stop(t + 0.2);
+      o.frequency.value = freq; o.connect(g); g.connect(audio.destination);
+      g.gain.setValueAtTime(0.3, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+      o.start(t); o.stop(t + len);
     });
   } catch { /* no audio */ }
-  navigator.vibrate?.([200, 100, 200]);
+  if (buzz) navigator.vibrate?.(buzz);
 }
 function startRest() { restTotal = db.settings.rest; restEnd = Date.now() + restTotal * 1000; tick(); }
 function tick() {
@@ -893,8 +960,8 @@ function renderPicker() {
   const swapM = picker?.swap !== undefined ? exById(db.active.items[picker.swap].ex).muscles[0] : '';
   const list = exList($('#pick-q').value, $('#pick-m').value)
     .filter(e => !swapM || e.muscles[0] === swapM)
-    .sort((a, b) => !!swapM && (db.settings.equipment.includes(b.eq) - db.settings.equipment.includes(a.eq)));
-  $('#pick-list').innerHTML = list.map(e => `<li><button class="pick" data-act="pick-ex" data-id="${esc(e.id)}"><b>${esc(e.name)}</b><span class="muted">${esc(e.eq)} · ${e.muscles.join(', ')}</span></button></li>`).join('');
+    .sort((a, b) => canDo(b) - canDo(a));
+  $('#pick-list').innerHTML = list.map(e => `<li><button class="pick" data-act="pick-ex" data-id="${esc(e.id)}"><b>${esc(e.name)}</b><span class="muted">${esc(e.eq)} · ${e.muscles.join(', ')}${canDo(e) ? '' : ' · non disponibile qui'}</span></button></li>`).join('');
 }
 function openPicker(swap) {
   picker = swap === undefined ? null : { swap };
@@ -924,7 +991,7 @@ function showSummary(s) {
       <div class="tile"><b>${sets}</b><span>serie</span></div>
       <div class="tile"><b>${s.prs.length}</b><span>record</span></div></div>
     ${s.prs.length ? `<ul class="plain prs">${s.prs.map((p, i) => `<li style="--i:${i}">${ic('trophy')} <b>${esc(exById(p.ex).name)}</b> · ${esc(p.kind)} <span class="pr">${esc(p.value)}</span></li>`).join('')}</ul>` : ''}
-    <div class="row">${s.tplId && db.templates.some(t => t.id === s.tplId) ? `<button class="btn" data-act="update-tpl" data-id="${s.id}">Aggiorna il modello</button>` : ''}
+    <div class="row">${s.tplId && db.templates.some(t => t.id === s.tplId) ? `<button class="btn" data-act="update-tpl" data-id="${s.id}">Aggiorna la scheda</button>` : ''}
     <button class="btn primary" data-act="close-sum">Fatto</button></div>`;
   $('#sum-dlg').showModal();
 }
@@ -935,9 +1002,25 @@ async function sensorStart() {
   if (sensor.onMotion || sensor.timer) return;
   $('#sensor-start').hidden = true;
   if (sensor.mode === 'time') {
-    const t0 = Date.now();
-    sensor.timer = setInterval(() => { sensor.secs = Math.floor((Date.now() - t0) / 1000); $('#sensor-count').textContent = sensor.secs; }, 200);
-    return sensorMsg('Tieni la posizione. Premi Salva quando hai finito.');
+    // Hold timer: get-ready countdown with ticks, then count up and signal when the target is reached.
+    const prep = Math.max(0, +db.settings.holdPrep || 0), t0 = Date.now() + prep * 1000, target = sensor.target || 0;
+    let lastTick = null, reached = false, started = !prep;
+    $('#sensor-dlg').classList.add('live');
+    if (!prep) beep([0], 1320, 0.35, [120]);
+    sensor.timer = setInterval(() => {
+      const ms = Date.now() - t0, c = $('#sensor-count');
+      if (ms < 0) {
+        const left = Math.ceil(-ms / 1000);
+        c.textContent = left; $('#sensor-unit').textContent = 'preparati';
+        if (left !== lastTick) { lastTick = left; if (left <= 3) beep([0], 660, 0.12, [30]); }
+        return;
+      }
+      if (!started) { started = true; beep([0], 1320, 0.35, [120]); sensorMsg(target ? `Tieni! Obiettivo ${target} s.` : 'Tieni la posizione.'); }
+      sensor.secs = Math.floor(ms / 1000);
+      c.textContent = sensor.secs; $('#sensor-unit').textContent = target ? `secondi · obiettivo ${target}` : 'secondi';
+      if (target && !reached && sensor.secs >= target) { reached = true; beep(); c.classList.add('pop'); sensorMsg('Obiettivo raggiunto! Continua se riesci, poi premi Salva serie.'); }
+    }, 100);
+    return sensorMsg(prep ? `Mettiti in posizione: parte tra ${prep} s.` : 'Tieni la posizione.');
   }
   if (typeof DeviceMotionEvent === 'undefined') return sensorMsg('Sensore di movimento non disponibile su questo dispositivo.');
   if (typeof DeviceMotionEvent.requestPermission === 'function') {
@@ -970,26 +1053,36 @@ function sensorStop() {
 
 const ACTIONS = {
   eq: b => {
-    const eq = db.settings.equipment, v = b.dataset.v;
-    db.settings.equipment = eq.includes(v) ? eq.filter(x => x !== v) : [...eq, v];
+    const p = place(), v = b.dataset.v;
+    p.eq = p.eq.includes(v) ? p.eq.filter(x => x !== v) : [...p.eq, v];
     save(); render();
   },
   generate: () => { draft = generate(); render(); },
+  place: b => { db.settings.place = b.dataset.id; draft = null; save(); render(); toast(`Ti alleni: ${place().name}`); },
+  'place-add': () => {
+    const name = prompt('Nome del luogo (es. Parco, Ufficio)'); if (!name?.trim()) return;
+    const p = { id: uid(), name: name.trim(), eq: ['corpo libero'], loads: {} };
+    places().push(p); db.settings.place = p.id; save(); render();
+  },
+  'place-rm': () => {
+    if (places().length < 2 || !confirm(`Eliminare il luogo "${place().name}"?`)) return;
+    db.settings.places = places().filter(p => p.id !== place().id); db.settings.place = places()[0].id; save(); render();
+  },
+  'to-variant': b => {
+    const i = +b.dataset.i, it = db.active.items[i], a = it.advice;
+    const n = newItem(a.next, it.target.sets, nextStep(it.ex)?.nextN ? Math.max(3, Math.round(nextStep(it.ex).nextN / 2)) : it.target.reps);
+    Object.assign(it, { ex: n.ex, target: n.target, advice: n.advice }); save(); render(); toast(`Passi a ${exById(n.ex).name}`);
+  },
   'start-draft': () => { const d = draft; draft = null; startFrom(d); },
   'save-draft': () => saveTemplate(draft.items, draft.name),
   'start-empty': () => startFrom({ name: 'Allenamento libero', items: [] }),
   'start-tpl': b => startFrom(db.templates.find(t => t.id === b.dataset.id)),
-  'rm-tpl': b => { if (confirm('Eliminare il modello?')) { db.templates = db.templates.filter(t => t.id !== b.dataset.id); save(); render(); } },
+  'rm-tpl': b => { if (confirm('Eliminare la scheda?')) { db.templates = db.templates.filter(t => t.id !== b.dataset.id); save(); render(); } },
   'rename-tpl': b => { const t = db.templates.find(x => x.id === b.dataset.id); const n = prompt('Nuovo nome', t.name); if (n) { t.name = n; save(); render(); } },
   flip: () => { const box = $('#body3d'); if (box) spinTo(box, Math.round(bodyAng / 180) * 180 + 180); },
   muscle: b => { if (!$('#body3d')?.dataset.dragged) showMuscle(b.dataset.m); },
   'add-set': b => addSet(+b.dataset.i),
   'rm-set': b => { db.active.items[+b.dataset.i].sets.splice(+b.dataset.j, 1); save(); render(); },
-  'set-type': b => {
-    const s = db.active.items[+b.dataset.i].sets[+b.dataset.j];
-    s.type = SET_TYPES[(SET_TYPES.indexOf(s.type || 'normale') + 1) % SET_TYPES.length];
-    save(); render(); toast(`Serie: ${s.type}`);
-  },
   'rm-ex': b => { if (confirm('Rimuovere l\'esercizio?')) { db.active.items.splice(+b.dataset.i, 1); save(); render(); } },
   ss: b => { const it = db.active.items[+b.dataset.i]; it.ss = !it.ss; save(); render(); },
   swap: b => openPicker(+b.dataset.i),
@@ -1000,7 +1093,7 @@ const ACTIONS = {
       tplEdit.items.push({ ex: b.dataset.id, sets: Math.max(2, sc.sets + LEVELS[level].sets), reps: exById(b.dataset.id).mode === 'time' ? 30 : sc.reps, ss: false });
     } else if (picker) {
       const it = db.active.items[picker.swap];
-      Object.assign(it, { ex: b.dataset.id, target: { ...it.target, kg: suggestKg(b.dataset.id, it.target.reps) } });
+      const n = newItem(b.dataset.id, it.target.sets, it.target.reps); Object.assign(it, { ex: n.ex, target: n.target, advice: n.advice });
       toast('Esercizio sostituito');
     } else db.active.items.push(newItem(b.dataset.id, Math.max(2, sc.sets + LEVELS[level].sets), sc.reps));
     save(); $('#pick-dlg').close(); render();
@@ -1008,13 +1101,13 @@ const ACTIONS = {
   info: b => showInfo(b.dataset.id),
   sensor: b => {
     const i = +b.dataset.i, it = db.active.items[i], e = exById(it.ex);
-    sensor = { ...sensor, idx: i, mode: e.mode === 'time' ? 'time' : 'reps', secs: 0, counter: null };
+    sensor = { ...sensor, idx: i, mode: e.mode === 'time' ? 'time' : 'reps', secs: 0, counter: null, target: e.mode === 'time' ? +it.target.reps || 0 : 0 };
     $('#sensor-title').textContent = e.name;
     $('#sensor-unit').textContent = sensor.mode === 'time' ? 'secondi' : 'ripetizioni';
     $('#sensor-count').textContent = '0';
     $('#sensor-kg').value = it.sets.at(-1)?.kg ?? it.target.kg ?? '';
     $('#sensor-start').hidden = false;
-    sensorMsg(sensor.mode === 'time' ? 'Premi Avvia e tieni la posizione.' : 'Premi Avvia, poi esegui la serie.');
+    sensorMsg(sensor.mode === 'time' ? `Premi Avvia: hai ${db.settings.holdPrep || 0} s per metterti in posizione${sensor.target ? `, obiettivo ${sensor.target} s` : ''}.` : 'Premi Avvia, poi esegui la serie.');
     $('#sensor-dlg').showModal();
   },
   'sensor-start': sensorStart,
@@ -1031,7 +1124,7 @@ const ACTIONS = {
   'save-active': () => saveTemplate(db.active.items, db.active.name),
   'update-tpl': b => {
     const s = db.sessions.find(x => x.id === b.dataset.id), t = db.templates.find(x => x.id === s.tplId);
-    t.items = toTpl(s.items); save(); toast('Modello aggiornato'); $('#sum-dlg').close(); render();
+    t.items = toTpl(s.items); save(); toast('Scheda aggiornata'); $('#sum-dlg').close(); render();
   },
   'close-sum': () => $('#sum-dlg').close(),
   login: () => signIn('/api/login', { email: field('acc-email'), password: $('#acc-pass').value }),
@@ -1082,8 +1175,8 @@ const ACTIONS = {
     if (!prompt) return alert('Descrivi cosa vuoi ottenere.');
     runBusy('Sto creando la scheda con l\'AI…', async () => {
       const { aiPlans } = await import('./ai.js');
-      const { equipment, level, goal, bodyKg, heightCm } = db.settings;
-      return fromAi(await aiPlans({ apiKey: db.settings.apiKey, prompt: `${prompt}\n\nProfilo: obiettivo ${goal}, livello ${level}${bodyKg ? `, peso ${bodyKg} kg` : ''}${heightCm ? `, altezza ${heightCm} cm` : ''}. Attrezzatura preferita: ${equipment.join(', ')}.`, library: allEx().map(e => e.name), mode: 'crea' }));
+      const { level, goal, bodyKg, heightCm } = db.settings, equipment = gear();
+      return fromAi(await aiPlans({ apiKey: db.settings.apiKey, prompt: `${prompt}\n\nProfilo: obiettivo ${goal}, livello ${level}${bodyKg ? `, peso ${bodyKg} kg` : ''}${heightCm ? `, altezza ${heightCm} cm` : ''}. Luogo: ${place().name}, attrezzatura disponibile: ${equipment.join(', ')}.`, library: allEx().map(e => e.name), mode: 'crea' }));
     });
   },
   'import-run': () => {
@@ -1114,7 +1207,7 @@ const ACTIONS = {
     const l = sk.levels[Math.min(done + 1, sk.levels.length - 1)], timed = exById(l.ex).mode === 'time';
     startFrom({ name: sk.name, items: [{ ex: l.ex, sets: timed ? 5 : 4, reps: Math.max(1, Math.round(l.n * 0.7)) }] });
   },
-  'cali-add': b => { const p = CALI_PLANS[+b.dataset.i]; db.templates.push({ id: uid(), name: p.name, items: p.items.map(([ex, sets, reps]) => ({ ex, sets, reps, ss: false })) }); save(); toast('Scheda aggiunta alle tue schede'); },
+  'cali-add': b => { const p = CALI_PLANS[+b.dataset.i]; db.templates.push({ id: uid(), name: p.name, items: p.items.map(([ex, sets, reps]) => ({ ex, sets, reps, ss: false })) }); save(); toast('Scheda aggiunta'); },
   'force-update': async () => {
     try { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); for (const k of await caches.keys()) await caches.delete(k); } catch { /* no service worker */ }
     location.reload();
@@ -1200,12 +1293,19 @@ document.addEventListener('change', e => {
     const v = t.dataset.past === 'at' ? new Date(t.value).getTime() : +t.value;
     if (Number.isFinite(v) && v > 0) db.active.past[t.dataset.past] = t.dataset.past === 'at' ? Math.min(v, Date.now()) : v;
     save();
+  } else if (t.dataset.place) {
+    const p = place();
+    if (t.dataset.place === 'name') { if (t.value.trim()) p.name = t.value.trim(); }
+    else { p.loads = { ...p.loads, [t.dataset.place]: t.value.trim() }; if (t.value.trim() && !parseLoads(t.value)) toast('Formato non valido: usa ad esempio 2-20/2, 25, 30'); }
+    save(); render();
   } else if (t.dataset.tpl && tplEdit) {
     if (t.dataset.tpl === 'name') tplEdit.name = t.value;
     else tplEdit.items[+t.dataset.i][t.dataset.tpl] = Math.max(1, +t.value || 1);
   } else if (t.dataset.field) {
-    db.active.items[+t.dataset.i].sets[+t.dataset.j][t.dataset.field] = t.value === '' ? '' : +t.value;
-    save();
+    const i = +t.dataset.i, j = +t.dataset.j, it = db.active.items[i], set = it.sets[j];
+    const was = isRecord(set, bests(db.sessions, it.ex), exById(it.ex).mode);
+    set[t.dataset.field] = t.dataset.field === 'type' ? t.value : t.value === '' ? '' : +t.value;
+    save(); render(); cheerRecord(i, j, was);
   } else if (t.dataset.actChange === 'prog') { progEx = t.value; render(); }
   else if (t.id === 'import' && t.files[0]) {
     t.files[0].text().then(txt => {

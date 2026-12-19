@@ -418,3 +418,31 @@ html.vt-soft::view-transition-new(root) { animation: .32s var(--ease) both vt-fa
 .step.done { color: var(--text); border-color: rgba(198,244,50,.35); background: rgba(198,244,50,.08); }
 .step.done b { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 .step.now { color: var(--text); border-color: var(--accent); }
+
+/* set type: the visible letter sits on top of a native select, so the phone shows its own picker */
+label.set-type { position: relative; display: inline-grid; place-items: center; }
+label.set-type select { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; font-size: 16px; }
+label.set-type:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cedimento .set-type { color: var(--bad); border-color: rgba(255,107,107,.45); }
+.negativa .set-type, .assistita .set-type { color: var(--accent); border-color: rgba(198,244,50,.4); }
+.set-row.is-pr input { border-color: rgba(198,244,50,.55); }
+
+/* coach */
+.hint { display: flex; gap: 8px; align-items: flex-start; margin: 2px 0 10px; font-size: .86rem; color: var(--muted); line-height: 1.45; }
+.hint .ic { flex: none; width: 16px; height: 16px; margin-top: 2px; color: var(--accent); }
+.insights { display: grid; gap: 8px; margin-bottom: 14px; }
+.insights li { padding: 10px 12px 10px 14px; border-radius: 12px; border-left: 3px solid var(--accent-2); background: rgba(255,255,255,.03); font-size: .9rem; line-height: 1.45; }
+.insights li.warn { border-left-color: var(--warn); }
+.insights li.info { border-left-color: var(--line-2); }
+.tips { display: grid; gap: 10px; margin-bottom: 12px; }
+.tips li { display: grid; gap: 3px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.tips li:last-child { border-bottom: 0; }
+.tip-head { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+.tips .muted { font-size: .86rem; line-height: 1.45; }
+.k-carico, .k-variante, .k-zavorra { color: var(--accent); }
+.k-scarico, .k-riprendi { color: var(--warn); }
+@media (min-width: 900px) { main[data-view=storico] > .span2-d { grid-column: 1 / -1; } }
+
+.set-cell { white-space: nowrap; }
+.pr-mark { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-left: 3px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); vertical-align: middle; }
+.pr-mark .ic { width: 11px; height: 11px; }
