@@ -75,6 +75,18 @@ const RAW = [
   ['fl-raise', 'Front lever raise (one-leg)', 'corpo libero', 'schiena', 'addome', 'bicipiti'],
   ['one-leg-fl', 'Front lever one-leg', 'corpo libero', 'schiena', 'addome', 'bicipiti'],
   ['german-hang', 'German hang', 'corpo libero', 'spalle', 'schiena'],
+  // from the Variante plan
+  ['handstand-taps', 'Handstand shoulder taps al muro', 'corpo libero', 'spalle', 'addome', 'tricipiti'],
+  ['typewriter', 'Typewriter push-up', 'corpo libero', 'petto', 'tricipiti', 'spalle'],
+  ['hollow-rock', 'Hollow rock', 'corpo libero', 'addome'],
+  ['ice-cream-maker', 'Ice cream maker', 'corpo libero', 'schiena', 'addome', 'bicipiti'],
+  ['commando-pullup', 'Trazioni commando', 'corpo libero', 'schiena', 'bicipiti'],
+  ['scapular-pullup', 'Scapular pull-up', 'corpo libero', 'schiena', 'spalle'],
+  ['trazioni-neutra', 'Trazioni presa neutra/mista', 'corpo libero', 'schiena', 'bicipiti'],
+  ['piegamenti-declinati', 'Piegamenti declinati (piedi rialzati)', 'corpo libero', 'petto', 'spalle', 'tricipiti'],
+  ['l-sit-alternato', 'Tuck-L a L-sit alternato', 'corpo libero', 'addome', 'tricipiti', 'quadricipiti'],
+  ['archer-row', 'Archer row', 'corpo libero', 'schiena', 'bicipiti'],
+  ['dragon-flag-neg', 'Dragon flag negativo', 'corpo libero', 'addome', 'schiena'],
   // cardio
   ['corsa', 'Corsa', 'corpo libero', 'quadricipiti', 'polpacci', 'glutei'],
   ['cyclette', 'Cyclette', 'macchine', 'quadricipiti', 'glutei'],
@@ -142,7 +154,7 @@ const RAW = [
 
 
 // Exercises measured in seconds instead of reps.
-const TIMED = new Set(['one-leg-fl', 'german-hang', 'corda', 'farmer', 'plank', 'plank-laterale', 'hollow', 'wall-sit', 'dead-hang', 'planche-lean', 'tuck-planche', 'adv-tuck-planche', 'straddle-planche', 'full-planche',
+const TIMED = new Set(['l-sit-alternato', 'one-leg-fl', 'german-hang', 'corda', 'farmer', 'plank', 'plank-laterale', 'hollow', 'wall-sit', 'dead-hang', 'planche-lean', 'tuck-planche', 'adv-tuck-planche', 'straddle-planche', 'full-planche',
   'tuck-fl', 'adv-tuck-fl', 'straddle-fl', 'full-fl', 'tuck-bl', 'adv-tuck-bl', 'straddle-bl', 'full-bl', 'flag-tuck', 'flag-straddle', 'human-flag',
   'l-sit-raccolto', 'l-sit', 'v-sit', 'frog-stand', 'handstand-muro', 'handstand']);
 // Hard static skills: left out of the automatic generator unless the level is advanced.
@@ -151,7 +163,7 @@ const SKILL_EX = new Set(['adv-tuck-planche', 'straddle-planche', 'full-planche'
 const CARDIO = new Set(['corsa', 'cyclette', 'vogatore']);
 const BAR = ['trazioni', 'trazioni-chin', 'trazioni-larghe', 'trazioni-archer', 'trazioni-petto', 'rematore-inverso', 'muscle-up-neg', 'muscle-up', 'skin-the-cat', 'hanging-leg-raise', 'toes-to-bar',
   'tuck-fl', 'adv-tuck-fl', 'straddle-fl', 'full-fl', 'tuck-bl', 'adv-tuck-bl', 'straddle-bl', 'full-bl', 'dead-hang', 'flag-tuck', 'flag-straddle', 'human-flag'];
-const NEEDS = { ...Object.fromEntries(BAR.map(id => [id, ['sbarra']])), dip: ['parallele'], 'dip-deficit': ['parallele'], 'fl-raise': ['sbarra'], 'one-leg-fl': ['sbarra'], 'german-hang': ['sbarra'], 'panca-piana': ['panca'], 'panca-inclinata-man': ['panca'], 'croci-man': ['panca'], 'hip-thrust': ['panca'], 'dip-panca': ['panca'], bulgaro: ['panca'] };
+const NEEDS = { ...Object.fromEntries(BAR.map(id => [id, ['sbarra']])), dip: ['parallele'], 'commando-pullup': ['sbarra'], 'scapular-pullup': ['sbarra'], 'trazioni-neutra': ['sbarra'], 'ice-cream-maker': ['sbarra'], 'archer-row': ['sbarra'], 'dip-deficit': ['parallele'], 'fl-raise': ['sbarra'], 'one-leg-fl': ['sbarra'], 'german-hang': ['sbarra'], 'panca-piana': ['panca'], 'panca-inclinata-man': ['panca'], 'croci-man': ['panca'], 'hip-thrust': ['panca'], 'dip-panca': ['panca'], bulgaro: ['panca'] };
 
 export const EXERCISES = RAW.map(([id, name, eq, ...muscles]) => ({ id, name, eq, muscles, mode: CARDIO.has(id) ? 'cardio' : TIMED.has(id) ? 'time' : 'reps', skill: SKILL_EX.has(id), needs: NEEDS[id] || [] }));
 
@@ -181,6 +193,11 @@ export const CALI_PLANS = [
   { name: 'Calisthenics 3+1 · Pull', items: [['muscle-up', 4, 3], ['trazioni', 4, 5], ['fl-raise', 4, 4], ['straddle-fl', 2, 8], ['rematore-bil', 3, 12], ['rematore-z', 3, 13, 1], ['curl-z', 3, 10]] },
   { name: 'Calisthenics 3+1 · Full body', items: [['bulgaro-disco', 3, 8], ['stacco-rumeno', 3, 12], ['trazioni', 3, 12, 1], ['dip-deficit', 3, 12], ['lento-avanti', 3, 8, 1], ['rematore-z', 3, 13], ['l-sit', 2, 25], ['dragon-flag-tuck', 2, 5], ['hollow', 2, 30]] },
   { name: 'Calisthenics 3+1 · Jolly', items: [['handstand', 6, 10], ['one-leg-fl', 3, 10], ['german-hang', 3, 25], ['muscle-up', 3, 3], ['pistol-assistito', 3, 5], ['nordic-curl', 2, 4], ['curl-z', 3, 12, 1], ['piegamenti-diamante', 3, 12], ['corda', 3, 60]] },
+  // Variante plan (four days). group: added together, into their own folder.
+  { group: 'Variante calisthenics', name: 'Variante · A Push pesante + Handstand', items: [['dip', 5, 5], ['hspu-neg', 4, 4], ['handstand-taps', 4, 9], ['typewriter', 3, 7], ['hollow-rock', 3, 20]] },
+  { group: 'Variante calisthenics', name: 'Variante · B Pull pesante + Front Lever', items: [['trazioni', 5, 5], ['one-leg-fl', 5, 10], ['ice-cream-maker', 3, 5], ['commando-pullup', 3, 6], ['scapular-pullup', 2, 12]] },
+  { group: 'Variante calisthenics', name: 'Variante · C Spalle + Volume push', items: [['lento-avanti', 4, 7], ['piegamenti-declinati', 4, 13], ['piegamenti-pseudo', 3, 8], ['handstand', 4, 10], ['l-sit-alternato', 3, 20]] },
+  { group: 'Variante calisthenics', name: 'Variante · D Volume pull + Skill + Core', items: [['muscle-up', 4, 4], ['trazioni-neutra', 4, 11], ['one-leg-fl', 3, 9], ['archer-row', 3, 8], ['l-sit-raccolto', 3, 10], ['dragon-flag-neg', 3, 5, 1], ['hollow', 3, 30]] },
 ];
 
 // Progression ladders: each exercise leads to the next, harder one. Skill paths are ladders too.
