@@ -1,7 +1,7 @@
 import { createRepCounter } from './reps.js';
 import { EXERCISES, MUSCLES, EQUIPMENT, GEAR, LOADED, SKILLS, CALI_PLANS, nextStep } from './data.js';
 import { advise, overview, bests, isRecord, parseLoads, restFor } from './coach.js';
-import { GROUPS, e1rm, isWork, workSets, volume, weekStart, streak, weeklyVolume, prs, totals, groupLoad, bestByEx, skillLevel, exerciseHistory, trend, recoveryInfo, recovery as calcRecovery } from './stats.js';
+import { GROUPS, e1rm, isWork, workSets, volume, weekStart, streak, weeklyVolume, volumeBins, prs, totals, groupLoad, bestByEx, skillLevel, exerciseHistory, trend, recoveryInfo, recovery as calcRecovery } from './stats.js';
 import { bodySVG } from './body.js';
 import { parsePlan, matchExercise } from './plan.js';
 import { parseVoice } from './voice.js';
@@ -23,7 +23,7 @@ const setShort = (s, j) => SET_TYPES.find(t => t[0] === (s.type || 'normale'))?.
 const RPE = ['', 6, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const APP_VERSION = '2026-12-19 · recuperi';
+const APP_VERSION = '2026-12-19 · filtro progressi';
 let db = load();
 const applyTheme = () => { const t = db.settings.theme; if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.dataset.theme = t; };
 applyTheme();
@@ -229,19 +229,21 @@ function progChart(h, key) {
     <text x="${L}" y="${H - 7}" class="wlbl">${fmtD(t0)}</text><text x="${W - R}" y="${H - 7}" class="wlbl" text-anchor="end">${fmtD(tN)}</text></svg>`;
 }
 
-function progressCard(used) {
-  const rows = used.map(id => { const h = exerciseHistory(db.sessions, id); return { id, h, tr: trend(h) }; }).filter(r => r.tr);
+function progressCard(all, ses, from) {
+  const used = all.filter(id => ses.some(s => s.items.some(i => i.ex === id && workSets(i).length)));
+  const rows = used.map(id => { const h = exerciseHistory(ses, id); return { id, h, tr: trend(h) }; }).filter(r => r.tr);
   const up = rows.filter(r => r.tr.pct > 0 && !r.tr.stalled).sort((a, b) => b.tr.pct - a.tr.pct);
   const low = rows.filter(r => !(r.tr.pct > 0 && !r.tr.stalled)).sort((a, b) => a.tr.pct - b.tr.pct);
   const row = r => `<li><button class="prog-row ${r.id === progEx ? 'on' : ''}" data-act="prog-pick" data-id="${esc(r.id)}"><span class="pn">${esc(exById(r.id).name)}</span>${spark(r.h)}
     <b class="${r.tr.stalled ? 'flat' : r.tr.pct > 0 ? 'up' : 'down'}">${r.tr.stalled ? 'fermo' : (r.tr.pct > 0 ? '+' : '') + Math.round(r.tr.pct) + '%'}</b></button></li>`;
-  const h = exerciseHistory(db.sessions, progEx), allBw = h.every(x => !x.kg);
+  if (!used.includes(progEx)) progEx = used[0];
+  const h = exerciseHistory(ses, progEx), allBw = h.every(x => !x.kg);
   const key = allBw && progMetric !== 'e1rm' ? 'reps' : progMetric, tr = trend(h), f = METRICS[key][1], unit = METRICS[key][2];
   const first = h[0] && f(h[0]), last = h.at(-1) && f(h.at(-1)), best = h.length ? Math.max(...h.map(f)) : 0;
   const weeks = tr ? Math.max(1, Math.round(tr.days / 7)) : 0;
   const diff = tr && first ? ((last - first) / first) * 100 : 0;
   return `<section class="card" style="--i:3"><h2>Progressione esercizi</h2>
-    ${rows.length ? `<p class="muted">Quanto sei migliorato su ogni esercizio, dal primo all'ultimo allenamento. "Fermo" = gli ultimi 3 allenamenti non superano il tuo meglio.</p>
+    ${rows.length ? `<p class="muted">Quanto sei migliorato su ogni esercizio, dal primo all'ultimo allenamento del periodo. "Fermo" = gli ultimi 3 allenamenti non superano il tuo meglio.</p>
       ${up.length ? `<p class="label">In crescita</p><ul class="plain">${up.map(row).join('')}</ul>` : ''}
       ${low.length ? `<p class="label">Da migliorare</p><ul class="plain">${low.map(row).join('')}</ul>` : ''}` : '<p class="muted">Registra lo stesso esercizio in almeno due allenamenti per vedere i progressi.</p>'}
   </section>
@@ -252,7 +254,7 @@ function progressCard(used) {
         <p class="muted">Da ${first} a ${last} ${unit} in ${weeks} ${weeks === 1 ? 'settimana' : 'settimane'}.</p>` : ''}
       ${progChart(h, key)}
       <ul class="plain prog-log">${h.slice(-6).reverse().map(x => `<li class="lib"><span>${fmtD(x.t)}</span><span><b>${x.kg ? x.kg + ' kg × ' : ''}${x.reps}</b> <span class="muted">· ${x.sets} serie</span></span></li>`).join('')}</ul>`
-      : '<p class="muted">Completa un allenamento per vedere i progressi.</p>'}</section>`;
+      : '<p class="muted">Nessun allenamento in questo periodo.</p>'}</section>`;
 }
 
 function body3d(colorOf, interactive = true) {
@@ -714,8 +716,8 @@ function logWeight(kg) {
   if (w) w.kg = kg; else db.weights.push({ d, kg });
   db.weights.sort((a, b) => a.d.localeCompare(b.d));
 }
-function weightChart() {
-  const w = db.weights.slice(-60);
+function weightChart(from = 0) {
+  const w = db.weights.filter(x => new Date(x.d).getTime() >= dayKey(from)).slice(-60);
   if (w.length < 2) return '<p class="muted">Registra il peso in due giorni diversi per vedere il grafico.</p>';
   const W = 320, H = 130, pad = 22, lo = Math.min(...w.map(x => x.kg)) - 1, hi = Math.max(...w.map(x => x.kg)) + 1;
   const x = i => pad + (i * (W - 2 * pad)) / (w.length - 1), y = kg => H - pad - ((kg - lo) / (hi - lo)) * (H - 2 * pad);
@@ -754,33 +756,34 @@ function recordsCard(used) {
 function viewStorico() {
   const used = [...new Set(db.sessions.flatMap(s => s.items.filter(i => workSets(i).length).map(i => i.ex)))];
   if (!used.includes(progEx)) progEx = used[0];
-  const vol = db.sessions.reduce((v, s) => v + volume(s), 0);
-  const prCount = db.sessions.reduce((n, s) => n + (s.prs?.length || 0), 0);
-  const wv = weeklyVolume(db.sessions, 8).map(w => ({ v: w.kg, l: new Date(w.week).toLocaleDateString('it-IT', { day: 'numeric', month: 'numeric' }), t: 'Settimana del ' + new Date(w.week).toLocaleDateString('it-IT') }));
-  const perMuscle = MUSCLES.map(m => ({ m, n: thisWeek().reduce((a, s) => a + s.items.filter(it => exById(it.ex).muscles[0] === m).reduce((b, it) => b + workSets(it).length, 0), 0) }));
+  const from = periodFrom(period), ses = db.sessions.filter(s => s.end >= from), pName = PERIODS.find(p => p[0] === period)[1].toLowerCase();
+  const vol = ses.reduce((v, s) => v + volume(s), 0);
+  const prCount = ses.reduce((n, s) => n + (s.prs?.length || 0), 0);
+  const wv = volumeBins(db.sessions, from, Date.now(), period === 'oggi');
+  const perMuscle = MUSCLES.map(m => ({ m, n: ses.reduce((a, s) => a + s.items.filter(it => exById(it.ex).muscles[0] === m).reduce((b, it) => b + workSets(it).length, 0), 0) }));
   const maxM = Math.max(1, ...perMuscle.map(x => x.n));
-  const radarData = groupLoad(db.sessions, exById, periodFrom(period));
+  const radarData = groupLoad(db.sessions, exById, from);
   const ach = achievements();
   return `
+  <div class="chips periods page-filter" role="group" aria-label="Periodo di tutta la pagina">${PERIODS.map(([k, l]) => `<button class="chip ${k === period ? 'on' : ''}" data-act="period" data-k="${k}" aria-pressed="${k === period}">${l}</button>`).join('')}</div>
   <div class="tiles" style="--i:0">
-    <div class="tile"><b data-count="${db.sessions.length}">${db.sessions.length}</b><span>allenamenti</span></div>
+    <div class="tile"><b data-count="${ses.length}">${ses.length}</b><span>${ses.length === 1 ? 'allenamento' : 'allenamenti'}</span></div>
     <div class="tile"><b data-count="${Math.round(vol)}">${fmtNum(vol)}</b><span>kg totali</span></div>
     <div class="tile"><b data-count="${prCount}">${prCount}</b><span>record</span></div>
     <div class="tile"><b data-count="${streak(db.sessions, db.settings.weeklyGoal)}">0</b><span>settimane di fila</span></div>
   </div>
-  <section class="card" style="--i:1"><h2>Volume settimanale</h2>${bars(wv, { label: 'Volume per settimana, ultime 8 settimane' })}</section>
+  <section class="card" style="--i:1"><h2>Volume · ${pName}</h2>${wv.some(d => d.v) ? bars(wv, { label: `Volume (kg) nel periodo: ${pName}` }) : '<p class="muted">Nessun allenamento in questo periodo.</p>'}</section>
   <section class="card" style="--i:2"><h2>Equilibrio muscolare</h2>
-    <div class="chips periods" role="group" aria-label="Periodo">${PERIODS.map(([k, l]) => `<button class="chip ${k === period ? 'on' : ''}" data-act="period" data-k="${k}" aria-pressed="${k === period}">${l}</button>`).join('')}</div>
     ${radarData.some(d => d.sets) ? radar(radarData) : '<p class="muted">Nessun allenamento in questo periodo.</p>'}
     <p class="muted">Serie svolte per gruppo (i muscoli secondari valgono metà). Più l'area è ampia in un angolo, più quel gruppo è stato allenato.</p></section>
-  <section class="card" style="--i:2"><h2>Serie per muscolo · questa settimana</h2>
+  <section class="card" style="--i:2"><h2>Serie per muscolo · ${pName}</h2>
     ${perMuscle.map(x => `<div class="rec-row"><span>${x.m}</span><div class="bar"><i class="grow-x" style="width:${(x.n / maxM) * 100}%"></i></div><b>${x.n}</b></div>`).join('')}</section>
-  ${progressCard(used)}
+  ${progressCard(used, ses, from)}
   ${coachCard(used)}
   ${recordsCard(used)}
   <section class="card"><div class="ex-head"><h2>Peso corporeo</h2><span class="pill">${db.weights.at(-1)?.kg ?? db.settings.bodyKg} kg</span></div>
     <div class="row"><input type="number" id="w-in" min="30" max="250" step="0.1" placeholder="Peso di oggi (kg)" aria-label="Peso di oggi"><button class="btn primary sm" data-act="log-weight">Registra</button></div>
-    ${weightChart()}</section>
+    ${weightChart(from)}</section>
   <section class="card" style="--i:5"><h2>Traguardi <span class="muted">${ach.filter(a => a[2]).length}/${ach.length}</span></h2>
     <div class="badges">${ach.map(([t, d, ok]) => `<div class="badge ${ok ? 'won' : ''}"><div class="medal">${ic('star', ok)}</div><b>${t}</b><span>${d}</span></div>`).join('')}</div></section>
   <a class="btn" href="#diario">Storico completo nel Diario →</a>`;

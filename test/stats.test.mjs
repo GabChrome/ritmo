@@ -89,3 +89,15 @@ test('volume counts body weight for bodyweight exercises', () => {
   assert.equal(vol2(s), 90 * 5 + 100);
   setBodyLoad(() => 0);
 });
+
+import { volumeBins } from '../stats.js';
+test('volume bins follow the period length', () => {
+  const now = new Date(2026, 11, 19, 12).getTime(), day = 864e5;
+  const s = (ago, kg) => ({ end: now - ago * day, name: 'x', items: [{ ex: 'a', sets: [{ kg, reps: 1 }] }] });
+  const ses = [s(0, 10), s(2, 20), s(40, 30), s(200, 40)];
+  const d7 = volumeBins(ses, now - 7 * day, now), w3 = volumeBins(ses, now - 90 * day, now), m = volumeBins(ses, 0, now);
+  assert.equal(d7.length, 8); assert.equal(d7.reduce((a, b) => a + b.v, 0), 30);
+  assert.ok(w3.length >= 12 && w3.length <= 14); assert.equal(w3.reduce((a, b) => a + b.v, 0), 60);
+  assert.equal(m.reduce((a, b) => a + b.v, 0), 100); assert.ok(m.length >= 7);
+  assert.deepEqual(volumeBins(ses, new Date(now).setHours(0, 0, 0, 0), now, true).map(b => b.v), [10]);
+});

@@ -31,6 +31,28 @@ export function weeklyVolume(sessions, weeks = 8, now = Date.now()) {
   return out;
 }
 
+// Volume bars for a period: one bar per workout (a single day), per day (up to ~a month), per week (up to ~6 months) or per month.
+export function volumeBins(sessions, from, now = Date.now(), single = false) {
+  const day = t => new Date(t).setHours(0, 0, 0, 0), monthStart = t => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), 1).getTime(); };
+  const inRange = sessions.filter(s => s.end >= from && s.end <= now);
+  const fmt = (t, o) => new Date(t).toLocaleDateString('it-IT', o);
+  let bins;
+  if (single) bins = inRange.map(s => ({ t: s.end, key: s.end, l: new Date(s.end).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }), title: s.name }));
+  else {
+    const start = from > 0 ? from : Math.min(now, ...inRange.map(s => s.end)), span = (now - start) / 864e5;
+    const unit = span <= 32 ? 'd' : span <= 190 ? 'w' : 'm', key = unit === 'd' ? day : unit === 'w' ? weekStart : monthStart;
+    const next = t => (unit === 'd' ? day(t + 36e5 * 30) : unit === 'w' ? weekStart(t + 7 * 864e5 + 36e5) : monthStart(t + 32 * 864e5));
+    bins = [];
+    for (let t = key(start); t <= now; t = next(t)) bins.push({ t, key: t, l: unit === 'm' ? fmt(t, { month: 'short' }) : fmt(t, { day: 'numeric', month: 'numeric' }), title: unit === 'd' ? fmt(t) : unit === 'w' ? 'Settimana del ' + fmt(t) : fmt(t, { month: 'long', year: 'numeric' }) });
+    bins = bins.slice(unit === 'd' ? -33 : -24);
+    for (const s of inRange) { const b = bins.find(x => x.key === key(s.end)); if (b) b.v = (b.v || 0) + volume(s); }
+    const step = Math.ceil(bins.length / 8); // keep the axis readable
+    bins.forEach((b, i) => { if (i % step) b.l = ''; });
+    return bins.map(b => ({ ...b, v: b.v || 0 }));
+  }
+  return bins.map(b => ({ ...b, v: volume(sessions.find(s => s.end === b.t)) }));
+}
+
 // Personal records set by `session` versus all `prior` sessions (first time doing an exercise is not a record).
 export function prs(prior, session) {
   const out = [];
