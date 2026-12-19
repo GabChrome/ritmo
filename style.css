@@ -431,9 +431,12 @@ label.set-type:focus-within { outline: 2px solid var(--accent); outline-offset: 
 .hint { display: flex; gap: 8px; align-items: flex-start; margin: 2px 0 10px; font-size: .86rem; color: var(--muted); line-height: 1.45; }
 .hint .ic { flex: none; width: 16px; height: 16px; margin-top: 2px; color: var(--accent); }
 .insights { display: grid; gap: 8px; margin-bottom: 14px; }
-.insights li { padding: 10px 12px 10px 14px; border-radius: 12px; border-left: 3px solid var(--accent-2); background: rgba(255,255,255,.03); font-size: .9rem; line-height: 1.45; }
-.insights li.warn { border-left-color: var(--warn); }
-.insights li.info { border-left-color: var(--line-2); }
+.insights li { position: relative; padding: 10px 12px 10px 30px; border-radius: 12px; border: 1px solid rgba(46,230,168,.22); background: rgba(46,230,168,.06); font-size: .9rem; line-height: 1.45; }
+.insights li::before { content: ""; position: absolute; left: 12px; top: 17px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent-2); }
+.insights li.warn { border-color: rgba(255,194,61,.25); background: rgba(255,194,61,.06); }
+.insights li.warn::before { background: var(--warn); }
+.insights li.info { border-color: var(--line); background: rgba(255,255,255,.03); }
+.insights li.info::before { background: var(--muted); }
 .tips { display: grid; gap: 10px; margin-bottom: 12px; }
 .tips li { display: grid; gap: 3px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 .tips li:last-child { border-bottom: 0; }
