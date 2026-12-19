@@ -4,6 +4,7 @@ import { advise, overview, bests, isRecord, parseLoads } from './coach.js';
 import { GROUPS, e1rm, isWork, workSets, volume, weekStart, streak, weeklyVolume, prs, totals, groupLoad, bestByEx, skillLevel, exerciseHistory, trend, recoveryInfo, recovery as calcRecovery } from './stats.js';
 import { bodySVG } from './body.js';
 import { parsePlan, matchExercise } from './plan.js';
+import { parseVoice } from './voice.js';
 import { api, mergeSessions, mergeKv } from './sync.js';
 
 // Signed-in users get their own local cache; signed-out use stays on the plain key.
@@ -21,7 +22,7 @@ const setShort = (s, j) => SET_TYPES.find(t => t[0] === (s.type || 'normale'))?.
 const RPE = ['', 6, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const APP_VERSION = '2026-12-19 · variante';
+const APP_VERSION = '2026-12-19 · voce';
 let db = load();
 const applyTheme = () => { const t = db.settings.theme; if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.dataset.theme = t; };
 applyTheme();
@@ -341,6 +342,7 @@ const ICONS = {
   trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H4a3 3 0 0 0 4 4M16 6h4a3 3 0 0 1-4 4M12 13v4M8 20h8M10 17h4"/>',
   star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   share: '<path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"/>', timer: '<circle cx="12" cy="13" r="7"/><path d="M12 9v4l2.5 1.5M9.5 3h5"/>',
   left: '<path d="M15 5l-7 7 7 7"/>', right: '<path d="M9 5l7 7-7 7"/>',
@@ -664,6 +666,11 @@ function viewAllena() {
   return `${head}
   <div class="live"><div><b>${sets}</b><span>serie</span></div><div><b>${fmtNum(volume(a))}</b><span>kg volume</span></div><div><b>${a.items.length}</b><span>esercizi</span></div></div>
   ${html}
+  <section class="voice" aria-label="Inserimento vocale">
+    ${SR ? `<button class="btn ${listening ? 'primary glow' : ''}" data-act="voice-mic" aria-pressed="${!!listening}">${ic('mic')} ${listening ? 'Ti ascolto… tocca per finire' : 'Detta una serie'}</button>` : ''}
+    <p id="voice-live" class="muted" aria-live="polite">${listening ? '' : esc(voiceMsg)}</p>
+    <div class="voice-type"><input id="voice-text" type="text" enterkeyhint="send" autocomplete="off" placeholder="${SR ? 'Oppure scrivi' : 'Scrivi o detta con la tastiera'}: 4 serie curl Z 30 kg 12 rip" aria-label="Frase della serie"><button class="btn sm" data-act="voice-text">Aggiungi</button></div>
+  </section>
   <button class="btn" data-act="pick">${ic('plus')} Aggiungi esercizio</button>
   <div class="timer-row"><span class="muted">${ic('timer')} Timer</span>${[30, 60, 90, 120, 180].map(n => `<button class="chip" data-act="timer" data-s="${n}">${n < 60 ? n + ' s' : n / 60 + ' min'}</button>`).join('')}</div>
   <div class="row"><button class="btn primary glow" data-act="finish">Termina e salva</button><button class="btn" data-act="save-active">Salva come scheda</button></div>
@@ -956,6 +963,36 @@ function beep(delays = [0, 0.25], freq = 880, len = 0.2, buzz = [200, 100, 200])
   } catch { /* no audio */ }
   if (buzz) navigator.vibrate?.(buzz);
 }
+// Voice log: "4 serie di curl con bilanciere a Z, 30 kg, 12 ripetizioni" adds the exercise (if missing) and its sets.
+let voiceMsg = '', listening = null;
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+function applyVoice(text) {
+  const a = db.active; if (!a || !text.trim()) return;
+  const v = parseVoice(text, allEx(), a.items.map(it => exById(it.ex)).filter(Boolean));
+  if (!v.ex) { voiceMsg = `Non ho trovato l'esercizio${v.name ? ` "${v.name}"` : ''}: ripeti dicendo il nome come nella libreria.`; return render(); }
+  let i = a.items.findLastIndex(it => it.ex === v.ex.id);
+  if (i < 0) { a.items.push(newItem(v.ex.id, v.sets, v.reps || 10)); i = a.items.length - 1; }
+  const it = a.items[i], m = v.ex.mode, prev = it.sets.at(-1);
+  for (let n = 0; n < v.sets; n++) it.sets.push({
+    kg: m === 'reps' ? v.kg || prev?.kg || it.target.kg || '' : '',
+    reps: m === 'time' ? v.secs || v.reps || prev?.reps || it.target.reps : m === 'cardio' ? v.min || v.reps || '' : v.reps || prev?.reps || it.target.reps,
+    km: m === 'cardio' ? v.km || '' : '', type: 'normale', rpe: '', auto: false });
+  const was = it.sets.length - v.sets - 1;
+  save();
+  voiceMsg = `${v.ex.name}: ${v.sets > 1 ? v.sets + ' serie aggiunte' : '1 serie aggiunta'}${m === 'reps' && v.kg ? ` · ${v.kg} kg` : ''}${v.reps ? ` · ${v.reps} rip` : ''}`;
+  render(); cheerRecord(i, it.sets.length - 1, false);
+  if (!it.ss && !a.past) startRest();
+}
+function voiceListen() {
+  if (listening) return listening.stop();
+  const r = listening = new SR(); r.lang = 'it-IT'; r.interimResults = true; r.maxAlternatives = 1;
+  let text = '';
+  const live = t => { const el = $('#voice-live'); if (el) el.textContent = t; };
+  r.onresult = e => { text = [...e.results].map(x => x[0].transcript).join(' '); live(text); };
+  r.onerror = e => { voiceMsg = e.error === 'not-allowed' ? 'Microfono non consentito: abilitalo per questo sito, oppure scrivi la frase qui sotto.' : e.error === 'no-speech' ? 'Non ho sentito nulla.' : `Dettatura non riuscita (${e.error}).`; };
+  r.onend = () => { listening = null; text ? applyVoice(text) : render(); };
+  r.start(); navigator.vibrate?.(20); render();
+}
 function startRest() { restTotal = db.settings.rest; restEnd = Date.now() + restTotal * 1000; tick(); }
 function tick() {
   const bar = $('#rest'), left = (restEnd - Date.now()) / 1000;
@@ -1111,6 +1148,8 @@ const ACTIONS = {
   },
   'start-draft': () => { const d = draft; draft = null; startFrom(d); },
   'save-draft': () => saveTemplate(draft.items, draft.name),
+  'voice-mic': voiceListen,
+  'voice-text': () => { const el = $('#voice-text'); applyVoice(el.value); },
   'start-empty': () => startFrom({ name: 'Allenamento libero', items: [] }),
   'start-tpl': b => startFrom(db.templates.find(t => t.id === b.dataset.id)),
   'rm-tpl': b => { if (confirm('Eliminare la scheda?')) { db.templates = db.templates.filter(t => t.id !== b.dataset.id); save(); render(); } },
@@ -1373,6 +1412,7 @@ document.addEventListener('input', e => {
   if (e.target.dataset.setting === 'minutes') $('#min-out').textContent = e.target.value;
 });
 
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'voice-text') { e.preventDefault(); applyVoice(e.target.value); } });
 document.addEventListener('submit', e => {
   if (e.target.id !== 'custom-form') return;
   e.preventDefault();
